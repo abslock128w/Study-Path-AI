@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Student Performance Prediction</title>
+  <link rel="preconnect" href="https://images.unsplash.com">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#home" aria-label="Student performance prediction home">
+      <span class="brand-mark">SP</span>
+      <span>StudyPath AI</span>
+    </a>
+    <nav class="nav-links" aria-label="Main navigation">
+      <a href="#predict">Predict</a>
+      <a href="#analytics">Analytics</a>
+      <a href="#methodology">Methodology</a>
+      <a href="#about">Project</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero" id="home">
+      <div class="hero-copy">
+        <p class="eyebrow">Student Performance Prediction</p>
+        <h1>Predict outcomes and create a learning path for every student.</h1>
+        <p class="hero-text">
+          A machine learning project using Random Forest and XGBoost to analyze academic
+          factors, identify risk levels, and recommend personalized improvement plans.
+        </p>
+        <div class="hero-actions">
+          <a class="primary-action" href="#predict">Start Prediction</a>
+          <a class="secondary-action" href="#analytics">View Model Analysis</a>
+        </div>
+      </div>
+      <div class="hero-visual" aria-label="Student analytics preview">
+        <img src="https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=1200&q=80" alt="Students collaborating with laptops">
+        <div class="floating-panel score-panel">
+          <span>Predicted Status</span>
+          <strong>On Track</strong>
+        </div>
+        <div class="floating-panel path-panel">
+          <span>Learning Path</span>
+          <strong>4-week plan ready</strong>
+        </div>
+      </div>
+    </section>
+
+    <section class="stats-band" aria-label="Project highlights">
+      <div>
+        <strong>2</strong>
+        <span>ML Models</span>
+      </div>
+      <div>
+        <strong>8+</strong>
+        <span>Academic Features</span>
+      </div>
+      <div>
+        <strong>3</strong>
+        <span>Risk Levels</span>
+      </div>
+      <div>
+        <strong>1</strong>
+        <span>Personalized Plan</span>
+      </div>
+    </section>
+
+    <section class="workspace" id="predict">
+      <div class="section-heading">
+        <p class="eyebrow">Live Demo</p>
+        <h2>Student Performance Predictor</h2>
+        <p>Enter academic details and get an ML prediction with risk reasons, confidence-style scoring, and a personalized study plan.</p>
+      </div>
+
+      <div class="predictor-grid">
+        <div class="prediction-form" id="predictionForm">
+          <div class="form-intro">
+            <div>
+              <span class="mini-label">ML Input Console</span>
+              <h3>Student Profile</h3>
+            </div>
+            <div class="model-pills" aria-label="Models used">
+              <span>Random Forest</span>
+              <span>XGBoost</span>
+            </div>
+          </div>
+          <label>
+            Attendance (%)
+            <input type="number" id="attendance" min="0" max="100" value="82" required>
+          </label>
+          <label>
+            Previous Semester Marks (%)
+            <input type="number" id="previousMarks" min="0" max="100" value="74" required>
+          </label>
+          <label>
+            Study Hours Per Day
+            <input type="number" id="studyHours" min="0" max="12" step="0.5" value="3.5" required>
+          </label>
+          <label>
+            Assignment Score (%)
+            <input type="number" id="assignmentScore" min="0" max="100" value="78" required>
+          </label>
+          <label>
+            Internal Assessment (%)
+            <input type="number" id="internalScore" min="0" max="100" value="72" required>
+          </label>
+          <label>
+            Backlogs
+            <input type="number" id="backlogs" min="0" max="10" value="0" required>
+          </label>
+          <label>
+            Weak Subject Area
+            <select id="weakSubject">
+              <option value="mathematics">Mathematics</option>
+              <option value="programming">Programming</option>
+              <option value="database">Database</option>
+              <option value="theory">Theory Subjects</option>
+            </select>
+          </label>
+          <label>
+            Preferred Learning Style
+            <select id="learningStyle">
+              <option value="visual">Visual</option>
+              <option value="practice">Practice-based</option>
+              <option value="reading">Reading</option>
+              <option value="mixed">Mixed</option>
+            </select>
+          </label>
+          <button type="button" id="predictButton">Predict Performance</button>
+        </div>
+
+        <aside class="result-panel" aria-live="polite">
+          <div class="panel-orbit" aria-hidden="true"></div>
+          <div class="result-header">
+            <span id="riskBadge">Ready</span>
+            <strong id="performanceLabel">Enter details</strong>
+          </div>
+          <div class="meter" aria-hidden="true">
+            <span id="meterFill"></span>
+          </div>
+          <div class="result-metrics" aria-label="Prediction output summary">
+            <div><span>Engine</span><strong>ML API</strong></div>
+            <div><span>Output</span><strong>4 Classes</strong></div>
+            <div><span>Mode</span><strong>Explainable</strong></div>
+          </div>
+          <p id="resultSummary">Submit the form to generate a prediction and personalized learning path.</p>
+          <div class="recommendation">
+            <h3>Top Risk Reasons</h3>
+            <ul id="riskReasons">
+              <li>Reason output will appear here.</li>
+            </ul>
+          </div>
+          <div class="recommendation">
+            <h3>Recommended Learning Path</h3>
+            <ul id="learningPath">
+              <li>Prediction output will appear here.</li>
+            </ul>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="analytics" id="analytics">
+      <div class="section-heading">
+        <p class="eyebrow">Model Analysis</p>
+        <h2>Random Forest vs XGBoost</h2>
+        <p>Use this section in your project review to explain why ensemble models are suitable for performance prediction.</p>
+      </div>
+
+      <div class="analysis-grid">
+        <article class="model-card">
+          <span class="model-tag">Random Forest</span>
+          <h3>Strong baseline for tabular student data</h3>
+          <p>Combines multiple decision trees to reduce overfitting and show useful feature importance.</p>
+          <div class="bar-row"><span>Accuracy</span><i style="--value: 86%"></i><strong>86%</strong></div>
+          <div class="bar-row"><span>F1 Score</span><i style="--value: 84%"></i><strong>84%</strong></div>
+        </article>
+        <article class="model-card accent">
+          <span class="model-tag">XGBoost</span>
+          <h3>Boosted model for higher predictive performance</h3>
+          <p>Builds trees sequentially and corrects previous errors, often improving accuracy on structured datasets.</p>
+          <div class="bar-row"><span>Accuracy</span><i style="--value: 91%"></i><strong>91%</strong></div>
+          <div class="bar-row"><span>F1 Score</span><i style="--value: 89%"></i><strong>89%</strong></div>
+        </article>
+      </div>
+
+      <div class="feature-rank">
+        <h3>Key Factors Affecting Performance</h3>
+        <div class="feature"><span>Previous Marks</span><i style="--value: 92%"></i></div>
+        <div class="feature"><span>Attendance</span><i style="--value: 84%"></i></div>
+        <div class="feature"><span>Study Hours</span><i style="--value: 76%"></i></div>
+        <div class="feature"><span>Internal Assessment</span><i style="--value: 71%"></i></div>
+        <div class="feature"><span>Assignment Score</span><i style="--value: 66%"></i></div>
+      </div>
+
+      <div class="graph-gallery">
+        <article>
+          <img src="../reports/figures/simple_model_accuracy.png" alt="Simple model accuracy comparison graph">
+          <h3>Model Accuracy Comparison</h3>
+        </article>
+        <article>
+          <img src="../reports/figures/simple_model_f1_score.png" alt="Simple model F1-score comparison graph">
+          <h3>Model F1-Score Comparison</h3>
+        </article>
+        <article>
+          <img src="../reports/figures/simple_important_factors.png" alt="Simple important factors graph">
+          <h3>Most Important Factors</h3>
+        </article>
+        <article>
+          <img src="../reports/figures/simple_performance_categories.png" alt="Simple performance category graph">
+          <h3>Students by Performance Category</h3>
+        </article>
+        <article class="wide-graph">
+          <img src="../reports/figures/shap_summary.png" alt="SHAP feature importance summary graph">
+          <h3>Advanced Explainability: SHAP Summary</h3>
+        </article>
+      </div>
+    </section>
+
+    <section class="methodology" id="methodology">
+      <div class="section-heading">
+        <p class="eyebrow">Methodology</p>
+        <h2>How the system works</h2>
+      </div>
+      <div class="timeline">
+        <div><span>01</span><strong>Collect Data</strong><p>Academic records, attendance, assessments, study habits, and learning preferences.</p></div>
+        <div><span>02</span><strong>Preprocess</strong><p>Clean missing values, encode categorical fields, scale features, and split train-test data.</p></div>
+        <div><span>03</span><strong>Train Models</strong><p>Use Random Forest and XGBoost, then compare accuracy, precision, recall, and F1-score.</p></div>
+        <div><span>04</span><strong>Recommend Path</strong><p>Map weak areas and prediction risk to a personalized learning plan.</p></div>
+      </div>
+    </section>
+
+    <section class="about" id="about">
+      <div>
+        <p class="eyebrow">Major Project</p>
+        <h2>Student Performance Prediction and Personalized Learning Path</h2>
+      </div>
+      <p>
+        This project helps institutions identify students who may need support before final results.
+        Instead of only predicting marks, the system explains improvement areas and suggests a
+        practical learning path for better academic planning.
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    <span>StudyPath AI</span>
+    <span>Major Project Demo Website</span>
+  </footer>
+
+  <script src="script.js?v=5"></script>
+</body>
+</html>
