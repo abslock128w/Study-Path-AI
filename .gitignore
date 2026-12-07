@@ -18,3 +18,7 @@ instance/
 .claude/
 *.db-wal
 *.db-shm
+
+# hosting
+public/
+.vercel/

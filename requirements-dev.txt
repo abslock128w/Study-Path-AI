@@ -1,0 +1,16 @@
+# Everything in requirements.txt plus what is needed to retrain the model,
+# redraw the figures and run the tests.
+# Install: .venv/bin/python -m pip install -r requirements-dev.txt
+-r requirements.txt
+
+# Training and figures (ml/ scripts only; the web app never imports these).
+# LightGBM is intentionally not used. The SHAP figure is computed with our own
+# exact Shapley code (src/explainability.py), so the shap package is not
+# needed; the figures use plain matplotlib, so seaborn is not needed either.
+scipy==1.18.1
+catboost==1.2.10
+xgboost==3.4.1
+matplotlib==3.11.2
+
+# Tests
+pytest==9.2.0

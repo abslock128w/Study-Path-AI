@@ -1,0 +1,28 @@
+# Never upload local data, secrets or tooling to Vercel.
+# (When this file exists the Vercel CLI no longer reads .gitignore.)
+.venv/
+.env
+.env.*
+instance/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite3
+.claude/
+.entire/
+.git/
+.vercel/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+.DS_Store
+node_modules/
+dist/
+
+# Not needed to run the site
+tests/
+notebooks/
+reports/
+studypath-ai/
+frontend/dev/
