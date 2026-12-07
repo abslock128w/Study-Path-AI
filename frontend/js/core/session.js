@@ -63,8 +63,11 @@ export async function login(username, password) {
   return currentUser;
 }
 
-export async function join(joinCode, usn, password) {
-  const data = await call('/api/auth/join', { method: 'POST', json: { join_code: joinCode, usn, password } });
+/** `invite` is the personal code a teacher hands out after resetting a student's access. */
+export async function join(joinCode, usn, password, invite = '') {
+  const json = { join_code: joinCode, usn, password };
+  if (invite) json.invite = invite;
+  const data = await call('/api/auth/join', { method: 'POST', json });
   currentUser = data.user;
   return currentUser;
 }

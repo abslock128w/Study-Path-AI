@@ -19,7 +19,7 @@ const MIN_PASSWORD = 10;
 const USN_PATTERN = /^[A-Z0-9]{4,20}$/;
 
 const STEP_NAMES = ['Class code', 'Your USN', 'Password'];
-const FIELD_STEP = { join_code: 1, usn: 2, password: 3, confirm: 3 };
+const FIELD_STEP = { join_code: 1, usn: 2, password: 3, confirm: 3, invite: 3 };
 
 // ---------- Pure helpers ----------
 
@@ -79,6 +79,8 @@ bootPage(async () => {
   const usnInput = $('#usn');
   const password = $('#password');
   const confirm = $('#confirm');
+  const inviteField = $('#inviteField');
+  const invite = $('#invite');
   const alert = formAlert($('#joinAlert'));
   const backdrop = authBackdrop($('#backdrop'));
 
@@ -285,6 +287,13 @@ bootPage(async () => {
       setFieldError(confirm, confirm.value ? 'The two passwords do not match. Type the same password twice.' : 'Type the password again.');
       first = confirm;
     } else setFieldError(confirm, '');
+    // The personal code is asked for only after the server said this account was reset.
+    if (!inviteField.hidden) {
+      if (!first && codeChars(invite.value).length < 8) {
+        setFieldError(invite, 'Enter the personal code from your class teacher. It has eight letters and numbers.');
+        first = invite;
+      } else setFieldError(invite, '');
+    }
     if (first) first.focus();
     return !first;
   }
@@ -311,7 +320,8 @@ bootPage(async () => {
     backBtn.disabled = true;
     let user;
     try {
-      user = await join(formatCode(codeChars(codeInput.value)), usnValue(usnInput.value), password.value);
+      const personal = inviteField.hidden ? '' : formatCode(codeChars(invite.value));
+      user = await join(formatCode(codeChars(codeInput.value)), usnValue(usnInput.value), password.value, personal);
     } catch (error) {
       sending = false;
       done();
@@ -333,6 +343,17 @@ bootPage(async () => {
       alert.show('This USN already has an account. Sign in instead, or ask your class teacher to reset your access.', {
         action: { label: 'Go to sign in', href: '/login' },
       });
+      return;
+    }
+    if (code === 'invite_required') {
+      // The class teacher reset this account: joining again needs the personal code they handed over.
+      const wasAsked = !inviteField.hidden;
+      inviteField.hidden = false;
+      if (step !== 3) await goTo(3, { focus: false });
+      setFieldError(invite, wasAsked
+        ? 'That personal code is not right. Check it with your class teacher.'
+        : 'This account was reset. Enter the personal code your class teacher gave you.');
+      invite.focus();
       return;
     }
     if (code === 'joining_closed') {

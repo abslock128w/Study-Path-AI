@@ -125,6 +125,16 @@
               <p class="match" id="confirmMatch" hidden></p>
               <p class="fld__error" id="confirm-error" aria-live="polite"></p>
             </div>
+            <!-- Only shown when the server says this account was reset by the class teacher. -->
+            <div class="fld" id="inviteField" hidden>
+              <label class="fld__label mono" for="invite">Personal code</label>
+              <div class="fld__box">
+                <input class="code-input" id="invite" name="invite" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" placeholder="XXXX-XXXX" aria-describedby="invite-hint invite-error">
+                <span class="fld__line" aria-hidden="true"></span>
+              </div>
+              <p class="fld__hint" id="invite-hint">Your class teacher reset this account and gave you a personal code. It is not the class code.</p>
+              <p class="fld__error" id="invite-error" aria-live="polite"></p>
+            </div>
 
             <div class="review" role="group" aria-label="Your details">
               <div class="review__cell">
