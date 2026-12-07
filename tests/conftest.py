@@ -4,11 +4,18 @@ Every test app uses a temporary database, a temporary instance/ folder, a
 temporary frontend/ folder and a small model trained here, so the tests never
 touch student_predictions.db, instance/ or the real ML artefacts (which other
 people may be regenerating while the tests run).
+
+PostgreSQL: set STUDYPATH_TEST_DATABASE_URL (e.g.
+postgresql://user@localhost:5544/studypath_test) and every test app uses a
+fresh, uniquely named schema in that database, dropped after the test.
+Without it the tests use a temporary SQLite file.
 """
 
 from pathlib import Path
 import hashlib
 import json
+import os
+import secrets
 import sys
 
 import joblib
@@ -25,6 +32,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import backend  # noqa: E402,F401  (puts src/ on sys.path)
+import database  # noqa: E402
 from backend.factory import create_app  # noqa: E402
 from model_features import (  # noqa: E402
     CATEGORICAL_FEATURES,
@@ -34,6 +42,7 @@ from model_features import (  # noqa: E402
     build_feature_frame,
 )
 
+FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 TEST_SECRET = "test-secret-key-0123456789abcdef0123456789"
 TEACHER_USER = "teacher1"
 TEACHER_PASSWORD = "correct-horse-battery-staple"
@@ -140,11 +149,55 @@ def frontend_dir(tmp_path):
     return directory
 
 
+TEST_DATABASE_URL = os.environ.get("STUDYPATH_TEST_DATABASE_URL") or None
+_admin_engine = None
+
+
+def _postgres_admin():
+    global _admin_engine
+    if _admin_engine is None:
+        from sqlalchemy import create_engine
+        from sqlalchemy.pool import NullPool
+
+        _admin_engine = create_engine(
+            database.normalise_database_url(TEST_DATABASE_URL), poolclass=NullPool,
+            isolation_level="AUTOCOMMIT",
+        )
+    return _admin_engine
+
+
+@pytest.fixture(autouse=True)
+def test_database_url():
+    """None (SQLite) or a PostgreSQL URL whose search_path is a fresh schema."""
+    if not TEST_DATABASE_URL:
+        yield None
+        database.dispose_all()
+        return
+    from sqlalchemy import text
+    from sqlalchemy.engine import make_url
+
+    schema = "test_" + secrets.token_hex(6)
+    with _postgres_admin().connect() as connection:
+        connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+    url = make_url(database.normalise_database_url(TEST_DATABASE_URL)).update_query_dict(
+        {"options": f"-csearch_path={schema}"}
+    )
+    yield url.render_as_string(hide_password=False)
+    database.dispose_all()
+    with _postgres_admin().connect() as connection:
+        connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+
+
 @pytest.fixture
-def make_app(tmp_path, model_dir, frontend_dir):
-    """Build an isolated app; pass overrides to change settings for one test."""
+def make_app(tmp_path, model_dir, frontend_dir, test_database_url):
+    """Build an isolated app; pass overrides to change settings for one test.
+
+    DATABASE_URL=None forces the local SQLite mode (instance/ files) even
+    in a PostgreSQL test run.
+    """
     def factory(**overrides):
         config = {
+            "DATABASE_URL": test_database_url,
             "TESTING": True,
             "SECRET_KEY": TEST_SECRET,
             "DATABASE_PATH": str(tmp_path / "test.db"),
@@ -157,6 +210,8 @@ def make_app(tmp_path, model_dir, frontend_dir):
             "ADMIN_PASSWORD": TEACHER_PASSWORD,
             "RATELIMIT_ENABLED": False,
             "ALLOWED_ORIGINS": [],
+            "CATALOGUE_DIR": str(FIXTURES_DIR / "vtu"),
+            "JOURNEY_TEMPLATES_PATH": str(FIXTURES_DIR / "journey_templates.json"),
         }
         config.update(overrides)
         return create_app(config)
@@ -194,3 +249,24 @@ def teacher_client(client):
     assert response.status_code == 200, response.get_json()
     client.csrf = response.get_json()["csrf_token"]
     return client
+
+
+def db_of(app):
+    """The database engine of a test app."""
+    return app.extensions["db"]
+
+
+@pytest.fixture
+def fast_hashing(monkeypatch):
+    """Cheaper scrypt parameters for tests that create many accounts.
+
+    Only the cost changes (it is stored in each hash); the code path is the
+    same, so the classroom tests stay fast without testing anything less.
+    """
+    from werkzeug.security import generate_password_hash
+
+    from backend import auth
+
+    monkeypatch.setattr(
+        auth, "hash_password", lambda password: generate_password_hash(password, method="scrypt:1024:8:1")
+    )

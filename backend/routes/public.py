@@ -13,7 +13,7 @@ from flask import Blueprint, current_app, jsonify
 
 import database
 from backend.errors import ApiError
-from backend.extensions import config_limit, limiter
+from backend.extensions import config_limit, db, limiter
 from backend.model_service import ModelUnavailableError
 from backend.validation import read_json_object, validate_student
 
@@ -76,7 +76,7 @@ def predict():
     # student still gets the prediction we already computed ("saved": false).
     try:
         prediction_id = database.save_prediction(
-            current_app.config["DATABASE_PATH"],
+            db(),
             student,
             result["prediction"],
             result["reasons"],

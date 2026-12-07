@@ -40,7 +40,9 @@ def test_login_success_rotates_token_and_sets_secure_cookie(client):
     assert response.status_code == 200
     body = response.get_json()
     assert body["authenticated"] is True
-    assert body["user"] == {"username": TEACHER_USER, "role": "teacher"}
+    assert body["user"] == {
+        "username": TEACHER_USER, "role": "teacher", "display_name": TEACHER_USER, "home": "/classroom",
+    }
     assert body["csrf_token"] and body["csrf_token"] != old_token
 
     cookie = response.headers["Set-Cookie"]
@@ -151,11 +153,11 @@ def test_lock_is_per_client_and_stored_hashed(app):
     secret = app.config["SECRET_KEY"]
     name_key = auth.username_key(TEACHER_USER, secret)
     throttle = database.get_login_throttle(
-        app.config["DATABASE_PATH"], name_key, auth.client_key(ATTACKER_IP, secret)
+        app.extensions["db"], name_key, auth.client_key(ATTACKER_IP, secret)
     )
     assert throttle["failed_attempts"] == 5 and throttle["locked_until"] > 0
     other = database.get_login_throttle(
-        app.config["DATABASE_PATH"], name_key, auth.client_key(TEACHER_IP, secret)
+        app.extensions["db"], name_key, auth.client_key(TEACHER_IP, secret)
     )
     assert other == {"failed_attempts": 0, "locked_until": 0}
     for path in Path(app.config["DATABASE_PATH"]).parent.glob("test.db*"):
@@ -298,21 +300,21 @@ def test_logout_requires_csrf(teacher_client):
 
 
 def test_password_change_ends_existing_sessions(teacher_client, app):
-    db_path = app.config["DATABASE_PATH"]
+    db_path = app.extensions["db"]
     user = database.get_user_by_username(db_path, TEACHER_USER)
     database.update_password(db_path, user["id"], auth.hash_password("another-long-password"))
     assert teacher_client.get("/api/history").status_code == 401
 
 
 def test_passwords_are_stored_as_scrypt_hashes(app):
-    user = database.get_user_by_username(app.config["DATABASE_PATH"], TEACHER_USER)
+    user = database.get_user_by_username(app.extensions["db"], TEACHER_USER)
     assert user["password_hash"].startswith("scrypt:")
     assert TEACHER_PASSWORD not in user["password_hash"]
 
 
 def test_first_run_generates_credentials_file(make_app, tmp_path, caplog):
     caplog.set_level(logging.INFO)
-    app = make_app(ADMIN_USER=None, ADMIN_PASSWORD=None)
+    app = make_app(ADMIN_USER=None, ADMIN_PASSWORD=None, DATABASE_URL=None)  # local mode
     credentials = tmp_path / "instance" / "initial_credentials.txt"
     assert credentials.exists()
     assert stat.S_IMODE(os.stat(credentials).st_mode) == 0o600
@@ -328,7 +330,7 @@ def test_first_run_generates_credentials_file(make_app, tmp_path, caplog):
 
 def test_seeding_only_happens_once(make_app, app):
     make_app(ADMIN_USER="someone-else", ADMIN_PASSWORD="another-long-password")
-    users = database.list_users(app.config["DATABASE_PATH"])
+    users = database.list_users(app.extensions["db"])
     assert [user["username"] for user in users] == [TEACHER_USER]
 
 
@@ -354,7 +356,7 @@ def test_old_login_throttle_table_is_migrated(tmp_path):
 
 
 def test_secret_key_file_created_with_0600(make_app, tmp_path):
-    make_app(SECRET_KEY=None)
+    make_app(SECRET_KEY=None, DATABASE_URL=None)  # local mode keeps the key in instance/
     key_file = tmp_path / "instance" / "secret_key"
     assert key_file.exists()
     assert stat.S_IMODE(os.stat(key_file).st_mode) == 0o600

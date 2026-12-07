@@ -8,7 +8,7 @@ import database
 from backend import auth
 from backend.batch import predict_batch, read_upload
 from backend.errors import ApiError
-from backend.extensions import config_limit, limiter
+from backend.extensions import config_limit, db, limiter
 from backend.security import require_csrf
 from backend.validation import query_int
 
@@ -20,7 +20,7 @@ def check_access():
     user = auth.current_user()
     if user is None:
         raise ApiError(401, "auth_required", "Please log in as a teacher to use this feature.")
-    if user["role"] not in auth.ROLES:
+    if user["role"] not in auth.TEACHER_ROLES:
         raise ApiError(403, "forbidden", "Your account cannot use this feature.")
     require_csrf()
 
@@ -43,10 +43,10 @@ def history():
     max_limit = current_app.config["HISTORY_MAX_LIMIT"]
     limit = query_int("limit", 25, 1, max_limit)
     offset = query_int("offset", 0, 0, 10**9)
-    items, total = database.list_predictions(current_app.config["DATABASE_PATH"], limit, offset)
+    items, total = database.list_predictions(db(), limit, offset)
     return jsonify({"items": items, "total": total, "limit": limit, "offset": offset})
 
 
 @bp.get("/api/stats")
 def stats():
-    return jsonify(database.prediction_stats(current_app.config["DATABASE_PATH"]))
+    return jsonify(database.prediction_stats(db()))

@@ -130,3 +130,175 @@ def query_int(name, default, minimum, maximum):
     except ValueError:
         raise ApiError(400, "validation_error", f"{name} must be a whole number.", fields={name: "Must be a whole number."}) from None
     return max(minimum, min(value, maximum))
+
+
+# --------------------------------------------------------------------------
+# Forms for the classroom API (JSON objects or multipart form fields)
+# --------------------------------------------------------------------------
+
+TITLE_MAX_LENGTH = 160
+DESCRIPTION_MAX_LENGTH = 2000
+NAME_MAX_LENGTH = 120
+URL_MAX_LENGTH = 500
+MAX_ID = 2**31 - 1
+
+
+def parse_strict_number(value, low, high):
+    """A number from JSON (not a boolean) or plain ASCII decimal text, in [low, high].
+
+    Returns the float, or raises ValueError with a short message.
+    """
+    if isinstance(value, bool) or value is None:
+        raise ValueError("must be a number")
+    if isinstance(value, (int, float)):
+        number = float(value)
+    elif isinstance(value, str):
+        if len(value) > 32 or not is_number_text(value):
+            raise ValueError("must be a number")
+        number = float(value.strip())
+    else:
+        raise ValueError("must be a number")
+    if not math.isfinite(number) or not low <= number <= high:
+        raise ValueError(f"must be between {low:g} and {high:g}")
+    return number
+
+
+class Form:
+    """Collects one message per bad field and raises them all at once.
+
+        form = Form(read_json_object())
+        title = form.text("title", TITLE_MAX_LENGTH, required=True)
+        form.check()  # ApiError(400, "validation_error", fields={...})
+    """
+
+    def __init__(self, data):
+        self.data = data if data is not None else {}
+        self.errors = {}
+
+    def has(self, name):
+        return name in self.data
+
+    def error(self, name, message):
+        self.errors.setdefault(name, message)
+
+    def check(self):
+        if self.errors:
+            raise ApiError(400, "validation_error", "Please correct the highlighted fields.", fields=self.errors)
+
+    def text(self, name, max_length, required=False, default=None, multiline=False):
+        from backend.security import clean_text
+
+        value = self.data.get(name)
+        if value is None or (isinstance(value, str) and not value.strip()):
+            if required:
+                self.error(name, "This field is required.")
+            return default
+        if not isinstance(value, str):
+            self.error(name, "Must be text.")
+            return default
+        if multiline:
+            # Keep line breaks, drop other control characters.
+            lines = [clean_text(line, max_length + 1) for line in value.replace("\r\n", "\n").split("\n")]
+            cleaned = "\n".join(lines).strip()
+        else:
+            cleaned = " ".join(clean_text(value, max_length * 2 + 1).split())
+        if len(cleaned) > max_length:
+            self.error(name, f"Must be at most {max_length} characters.")
+            return default
+        if not cleaned and required:
+            self.error(name, "This field is required.")
+            return default
+        return cleaned
+
+    def integer(self, name, low, high, required=False, default=None):
+        value = self.data.get(name)
+        if value is None or value == "":
+            if required:
+                self.error(name, "This field is required.")
+            return default
+        try:
+            number = parse_strict_number(value, low, high)
+        except ValueError as error:
+            self.error(name, f"Must be a whole number ({error}).")
+            return default
+        if number != int(number):
+            self.error(name, "Must be a whole number.")
+            return default
+        return int(number)
+
+    def identifier(self, name, required=False):
+        return self.integer(name, 1, MAX_ID, required=required)
+
+    def boolean(self, name, default=None):
+        value = self.data.get(name)
+        if value is None:
+            return default
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str) and value.strip().lower() in {"true", "false"}:
+            return value.strip().lower() == "true"
+        self.error(name, "Must be true or false.")
+        return default
+
+    def choice(self, name, choices, required=False, default=None):
+        value = self.data.get(name)
+        if value is None or value == "":
+            if required:
+                self.error(name, "This field is required.")
+            return default
+        if not isinstance(value, str) or value not in choices:
+            self.error(name, "Must be one of: " + ", ".join(choices) + ".")
+            return default
+        return value
+
+    def url(self, name):
+        """An optional http(s) URL of at most 500 characters ("" or None = no URL)."""
+        from backend.catalogue import is_http_url
+
+        value = self.data.get(name)
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return ""
+        if not isinstance(value, str) or not is_http_url(value.strip(), URL_MAX_LENGTH):
+            self.error(name, f"Must be an http:// or https:// link of at most {URL_MAX_LENGTH} characters.")
+            return ""
+        return value.strip()
+
+    def date(self, name):
+        """An optional YYYY-MM-DD date."""
+        from datetime import date
+
+        value = self.data.get(name)
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        if not isinstance(value, str) or len(value.strip()) != 10:
+            self.error(name, "Must be a date like 2026-12-20.")
+            return None
+        try:
+            return date.fromisoformat(value.strip())
+        except ValueError:
+            self.error(name, "Must be a date like 2026-12-20.")
+            return None
+
+    def id_list(self, name, max_items=2000):
+        """A JSON list of ids, or a comma-separated string of ids (multipart)."""
+        value = self.data.get(name)
+        if value is None or value == "":
+            return []
+        if isinstance(value, str):
+            value = [part.strip() for part in value.split(",") if part.strip()]
+        if not isinstance(value, list) or len(value) > max_items:
+            self.error(name, f"Must be a list of at most {max_items} ids.")
+            return []
+        ids = []
+        for item in value:
+            try:
+                number = parse_strict_number(item, 1, MAX_ID)
+            except ValueError:
+                self.error(name, "Every id must be a whole number.")
+                return []
+            if number != int(number):
+                self.error(name, "Every id must be a whole number.")
+                return []
+            if int(number) not in ids:
+                ids.append(int(number))
+        return ids

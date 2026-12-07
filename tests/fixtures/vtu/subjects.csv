@@ -1,0 +1,25 @@
+scheme,branch,semester,code,title,credits,type,areas,elective,cie_max,see_max,confidence,source
+2022,CSE,1,BMATS101,Mathematics-I for CSE Stream,4,theory,mathematics,no,50,50,high,test fixture
+2022,CSE,1,BPOPS103,Principles of Programming using C,3,theory,programming,no,50,50,high,test fixture
+2022,CSE,2,BMATS201,Mathematics-II for CSE Stream,4,theory,mathematics,no,50,50,high,test fixture
+2022,CSE,2,BPLCK205,Introduction to Python Programming,3,theory,programming,no,50,50,high,test fixture
+2022,CSE,3,BCS301,Mathematics for Computer Science,4,theory,mathematics,no,50,50,high,test fixture
+2022,CSE,3,BCS302,Digital Design and Computer Organization,4,theory,systems;electronics,no,50,50,high,test fixture
+2022,CSE,3,BCS303,Operating Systems,4,theory,systems,no,50,50,high,test fixture
+2022,CSE,3,BCS304,Data Structures and Applications,3,theory,programming,no,50,50,high,test fixture
+2022,CSE,4,BCS401,Analysis and Design of Algorithms,3,theory,programming;theory,no,50,50,high,test fixture
+2022,CSE,4,BCS403,Database Management Systems,4,theory,ai_data;programming,no,50,50,high,test fixture
+2022,CSE,5,BCS501,Software Engineering and Project Management,4,theory,management,no,50,50,high,test fixture
+2022,CSE,5,BCS503,Theory of Computation,4,theory,theory;mathematics,no,50,50,high,test fixture
+2022,CSE,6,BCS601,Cloud Computing,4,theory,systems,no,50,50,high,test fixture
+2022,CSE,6,BCS602,Machine Learning,4,theory,ai_data;mathematics,no,50,50,high,test fixture
+2022,CSE,6,BCS613A,Blockchain Technology,3,theory,systems,yes,50,50,medium,test fixture
+2022,CSE,6,BCS685,Project Phase I,2,project,project,no,100,0,high,test fixture
+2022,CSE,8,BCS801,Major Project Phase II,10,project,project,no,100,100,high,test fixture
+2022,ISE,3,BCS301,Mathematics for Computer Science (ISE),4,theory,mathematics,no,50,50,high,test fixture
+2022,ISE,3,BIS302,Only in ISE,4,theory,programming,no,50,50,high,test fixture
+2018,CSE,3,18CS32,Data Structures and Applications,4,theory,programming,no,40,60,high,test fixture
+2018,CSE,3,BCS301,Same code in the 2018 scheme,4,theory,mathematics,no,40,60,high,test fixture
+2022,CSE,9,BAD901,Semester nine does not exist,4,theory,mathematics,no,50,50,low,test fixture
+2022,CSE,3,BAD301,,4,theory,mathematics,no,50,50,low,test fixture
+2022,CSE,3,BCS301,Duplicate row is skipped,4,theory,mathematics,no,50,50,low,test fixture

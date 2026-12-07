@@ -36,7 +36,7 @@ def test_predict_happy_path(client, app):
     raw = raw[raw.index('"class_probabilities"'):]
     assert raw.index('"Low"') < raw.index('"Average"') < raw.index('"Good"') < raw.index('"Excellent"')
 
-    items, total = database.list_predictions(app.config["DATABASE_PATH"])
+    items, total = database.list_predictions(app.extensions["db"])
     assert total == 1 and items[0]["id"] == body["prediction_id"]
 
 
@@ -79,7 +79,7 @@ def test_simulate_happy_path_and_no_history(client, app):
     assert body["scenarios"][0]["changes"] == {"attendance": 85}
     for scenario in body["scenarios"]:
         assert list(scenario["class_probabilities"]) == CLASSES
-    assert database.list_predictions(app.config["DATABASE_PATH"])[1] == 0
+    assert database.list_predictions(app.extensions["db"])[1] == 0
 
 
 def test_contribution_errors_fall_back_to_empty_list(client, monkeypatch):
@@ -284,7 +284,7 @@ def test_history_is_capped_by_config(make_app):
     app = make_app(HISTORY_MAX_ROWS=3)
     client = app.test_client()
     ids = [post_json(client, "/api/predict", VALID_STUDENT).get_json()["prediction_id"] for _ in range(5)]
-    items, total = database.list_predictions(app.config["DATABASE_PATH"])
+    items, total = database.list_predictions(app.extensions["db"])
     assert total == 3
     assert [item["id"] for item in items] == ids[:1:-1]
 

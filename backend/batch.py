@@ -85,7 +85,7 @@ def _cell_text(value):
 # Header checks shared by CSV and Excel
 # --------------------------------------------------------------------------
 
-def _check_header(names, max_columns):
+def _check_header(names, max_columns, required=RAW_INPUT_COLUMNS):
     """names: the normalised header cells. Raises ApiError if unusable."""
     width = len(names)
     while width and not names[width - 1]:
@@ -102,13 +102,13 @@ def _check_header(names, max_columns):
         shown = ", ".join(safe_display_text(name, "-", 40) for name in duplicates[:5])
         raise ApiError(400, "duplicate_columns", f"The file has duplicate column names: {shown}.")
 
-    missing = [column for column in RAW_INPUT_COLUMNS if column not in seen]
+    missing = [column for column in required if column not in seen]
     if missing:
         raise ApiError(
             400,
             "missing_columns",
             "Uploaded file is missing required columns: " + ", ".join(missing) + ".",
-            extra={"missing_columns": missing, "required_columns": RAW_INPUT_COLUMNS},
+            extra={"missing_columns": missing, "required_columns": list(required)},
         )
 
 
@@ -369,3 +369,50 @@ def predict_batch(frame, model_service):
         "model_name": model_service.model_name,
         "model_version": model_service.version,
     }
+
+
+# --------------------------------------------------------------------------
+# Plain CSV tables for the classroom imports (roster, marks)
+# --------------------------------------------------------------------------
+
+def read_csv_table(file_storage, required_columns, max_rows, max_columns):
+    """Rows of an uploaded CSV file as dicts {column: text}, bounded like the batch reader.
+
+    The header must contain required_columns (case-insensitive); other
+    columns are kept but callers ignore what they do not know. At most
+    max_rows data rows and max_columns columns; blank lines are skipped.
+    Each dict also has "_row": the data row number (1 = first row after the header).
+    """
+    if file_storage is None or not file_storage.filename:
+        raise ApiError(400, "no_file", "No file uploaded.", fields={"file": "Choose a CSV file."})
+    if not file_storage.filename.strip().lower().endswith(".csv"):
+        raise ApiError(415, "unsupported_file_type", "Only CSV (.csv) files are supported here.")
+    data = file_storage.read()  # bounded by MAX_CONTENT_LENGTH
+    if not data.strip():
+        raise ApiError(400, "empty_file", "The uploaded file is empty.")
+    try:
+        text = _decode_csv(data)
+        names = [_normalise_column(name) for name in _read_csv_header(text)]
+        _check_header(names, max_columns, required_columns)
+        rows, header_seen = [], False
+        for record in csv.reader(io.StringIO(text)):
+            if not record or not any(cell.strip() for cell in record):
+                continue  # blank line
+            if not header_seen:
+                header_seen = True
+                continue
+            row = {"_row": len(rows) + 1}
+            for index, name in enumerate(names[:max_columns]):
+                if name and name not in row:
+                    row[name] = record[index] if index < len(record) else ""
+            rows.append(row)
+            if len(rows) > max_rows:
+                break  # one extra row is enough to know the file is too long
+    except ApiError:
+        raise
+    except Exception:
+        raise ApiError(400, "unreadable_file", "Could not read the uploaded file. Please check the format.") from None
+    _check_row_count(len(rows), max_rows)
+    if not rows:
+        raise ApiError(400, "empty_file", "The uploaded file has no data rows.")
+    return rows

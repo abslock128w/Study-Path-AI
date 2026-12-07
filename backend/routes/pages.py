@@ -96,6 +96,19 @@ def console():
     return serve_frontend_file("console.html")
 
 
+# The classroom pages (404 until their HTML files exist).
+APP_PAGES = {"login": "login.html", "join": "join.html", "me": "me.html", "classroom": "classroom.html"}
+
+
+@bp.get("/login", endpoint="login_page", defaults={"page": "login"})
+@bp.get("/join", endpoint="join_page", defaults={"page": "join"})
+@bp.get("/me", endpoint="me_page", defaults={"page": "me"})
+@bp.get("/classroom", endpoint="classroom_page", defaults={"page": "classroom"})
+@limiter.limit(config_limit("RATE_LIMIT_STATIC"))
+def app_page(page):
+    return serve_frontend_file(APP_PAGES[page])
+
+
 @bp.get("/<frontend_path:filename>")
 @limiter.limit(config_limit("RATE_LIMIT_STATIC"))
 def static_file(filename):

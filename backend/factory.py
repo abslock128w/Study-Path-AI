@@ -15,12 +15,13 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 import database
 from backend import auth
 from backend.batch import InMemoryUploadRequest
+from backend.catalogue import Catalogue
 from backend.config import build_config, load_or_create_secret_key
 from backend.errors import register_error_handlers
 from backend.extensions import limiter
 from backend.model_service import ModelService
 from backend.routes import auth as auth_routes
-from backend.routes import pages, public, teacher
+from backend.routes import classrooms, journeys, pages, public, student, teacher
 from backend.security import register_security
 
 
@@ -48,7 +49,15 @@ def create_app(config_overrides=None):
     app = Flask("backend", static_folder=None)  # pages.py serves frontend/ itself
     app.request_class = InMemoryUploadRequest
     app.config.update(config)
+    serverless = bool(app.config.get("DATABASE_URL"))
     if not app.config.get("SECRET_KEY"):
+        if serverless:
+            # With DATABASE_URL the app must not depend on a writable disk, so
+            # it cannot keep a generated key in instance/secret_key.
+            raise RuntimeError(
+                "SECRET_KEY must be set in the environment when DATABASE_URL is used. "
+                "Generate one with: python -c \"import secrets; print(secrets.token_hex(32))\""
+            )
         app.config["SECRET_KEY"] = load_or_create_secret_key(app.config["INSTANCE_DIR"])
     if len(app.config["SECRET_KEY"]) < 16:
         raise RuntimeError("SECRET_KEY must be at least 16 characters long.")
@@ -62,10 +71,18 @@ def create_app(config_overrides=None):
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=count, x_proto=count, x_host=count)
 
     # Storage and accounts
-    Path(app.config["DATABASE_PATH"]).parent.mkdir(parents=True, exist_ok=True)
-    database.init_db(app.config["DATABASE_PATH"])
-    auth.seed_initial_user(app.config)
+    if serverless:
+        engine = database.engine_for(app.config["DATABASE_URL"])
+    else:
+        Path(app.config["DATABASE_PATH"]).parent.mkdir(parents=True, exist_ok=True)
+        engine = database.engine_for(app.config["DATABASE_PATH"])
+    database.init_db(engine)
+    app.extensions["db"] = engine
+    auth.seed_initial_user(app.config, engine)
     app.extensions["ip_failure_tracker"] = auth.IpFailureTracker()
+    # VTU catalogue and journey templates: read lazily, synced to the
+    # subjects table on first use and whenever subjects.csv changes.
+    app.extensions["catalogue"] = Catalogue(app.config["CATALOGUE_DIR"], app.config["JOURNEY_TEMPLATES_PATH"])
 
     # Model (raises ModelIntegrityError on a hash mismatch: we refuse to start)
     app.extensions["model_service"] = app.config.get("MODEL_SERVICE") or ModelService.from_files(
@@ -82,5 +99,8 @@ def create_app(config_overrides=None):
     app.register_blueprint(public.bp)
     app.register_blueprint(auth_routes.bp)
     app.register_blueprint(teacher.bp)
+    app.register_blueprint(classrooms.bp)
+    app.register_blueprint(journeys.bp)
+    app.register_blueprint(student.bp)
     app.register_blueprint(pages.bp)
     return app

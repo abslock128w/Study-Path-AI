@@ -55,3 +55,8 @@ limiter = Limiter(
     default_limits=[config_limit("RATE_LIMIT_DEFAULT")],
     storage_uri="memory://",
 )
+
+
+def db():
+    """The database engine of the current app (created in factory.create_app)."""
+    return current_app.extensions["db"]

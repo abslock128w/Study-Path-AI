@@ -1,30 +1,49 @@
-"""SQLite storage for prediction history and teacher accounts.
+"""Storage for prediction history, accounts and classrooms (SQLAlchemy Core).
 
-Design rules (worth knowing for the viva):
-* Every query uses ``?`` placeholders, never string formatting with user data.
-* The only SQL built with an f-string is the schema-migration helper, and it
+The same code runs on SQLite (local use and tests) and on PostgreSQL (the
+hosted version, e.g. Neon). Design rules (worth knowing for the viva):
+* Every query is built with SQLAlchemy Core, so values are always sent as
+  bound parameters, never pasted into SQL text.
+* The only SQL built with an f-string is the SQLite migration helper, and it
   refuses any table/column that is not in the hard-coded allowlist below.
-* The database path is always passed in by the caller, so tests can use a
-  temporary file and never touch the real ``student_predictions.db``.
-* No IP addresses or other personal data are stored. Passwords are stored only
-  as scrypt hashes; login session ids, attempted usernames and client
-  addresses (for the login throttle) only as hashes.
-* The database file (and its -wal/-shm companions) is made readable by the
+* Callers pass ``db``: an Engine, a database URL or a SQLite file path. One
+  engine per database is kept in a small registry (engine_for), so tests can
+  use a temporary file or schema and never touch the real database.
+* No IP addresses or other personal data of visitors are stored. Passwords
+  are stored only as scrypt hashes; login session ids, attempted usernames and
+  client addresses (for the login throttle) only as hashes.
+* A SQLite database file (and its -wal/-shm companions) is readable by the
   owner only (mode 0600).
+* Times are stored as naive UTC datetimes written by Python (not by the
+  database clock), so SQLite and PostgreSQL behave the same.
 """
 
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import json
+import logging
 import os
 import re
-import sqlite3
+import threading
 import time
 
+from sqlalchemy import (
+    BigInteger, Boolean, CheckConstraint, Column, Date, DateTime, Float, ForeignKey,
+    Index, Integer, LargeBinary, MetaData, String, Table, Text, UniqueConstraint,
+    create_engine, event, func, select, text,
+)
+from sqlalchemy.dialects import postgresql as pg_dialect
+from sqlalchemy.dialects import sqlite as sqlite_dialect
+from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.schema import CreateIndex, CreateTable
 
-SCHEMA_VERSION = 3
+logger = logging.getLogger("studypath.database")
+
+SCHEMA_VERSION = 4
 PERFORMANCE_CLASSES = ["Low", "Average", "Good", "Excellent"]
+USER_ROLES = ("teacher", "admin", "mentor", "student")
 RAW_INPUT_FIELDS = [
     "attendance",
     "previous_marks",
@@ -52,26 +71,413 @@ MIGRATION_COLUMNS = {
 _IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]*$")
 
 
+def utcnow():
+    """The current time as a naive UTC datetime (what every table stores)."""
+    return datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+
+
 # --------------------------------------------------------------------------
-# Connection helper
+# Tables
 # --------------------------------------------------------------------------
+
+metadata = MetaData()
+
+predictions = Table(
+    "predictions", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("attendance", Float, nullable=False),
+    Column("previous_marks", Float, nullable=False),
+    Column("study_hours", Float, nullable=False),
+    Column("assignment_score", Float, nullable=False),
+    Column("internal_score", Float, nullable=False),
+    Column("backlogs", Integer, nullable=False),
+    Column("weak_subject", Text, nullable=False),
+    Column("learning_style", Text, nullable=False),
+    Column("prediction", Text, nullable=False),
+    Column("risk_level", Text),
+    Column("confidence", Float),
+    Column("model_name", Text),
+    # Legacy text columns (NOT NULL in old files); new rows store "" here and
+    # the real text as JSON in reasons_json / learning_path_json.
+    Column("reasons", Text, nullable=False),
+    Column("learning_path", Text, nullable=False),
+    Column("created_at", DateTime, server_default=func.current_timestamp()),
+    Column("class_probabilities", Text),
+    Column("reasons_json", Text),
+    Column("learning_path_json", Text),
+    Index("idx_predictions_created_at", "created_at"),
+    Index("idx_predictions_prediction", "prediction"),
+    sqlite_autoincrement=True,
+)
+
+users = Table(
+    "users", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("username", String(64), nullable=False),
+    Column("password_hash", Text, nullable=False),
+    Column("role", String(16), nullable=False, server_default="teacher"),
+    Column("display_name", String(120)),
+    Column("created_at", DateTime, nullable=False, server_default=func.current_timestamp()),
+    CheckConstraint(
+        "role IN ('teacher', 'admin', 'mentor', 'student')", name="ck_users_role"
+    ),
+    sqlite_autoincrement=True,
+)
+# Usernames are unique without regard to case ("Alice" = "alice").
+Index("uq_users_username_lower", func.lower(users.c.username), unique=True)
+
+# One row per logged-in browser. Deleting the row ends that login even if
+# someone kept a copy of the (signed) cookie.
+auth_sessions = Table(
+    "auth_sessions", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("session_hash", String(64), nullable=False, unique=True),
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("created_at", BigInteger, nullable=False),
+    Column("expires_at", BigInteger, nullable=False),
+    Index("idx_auth_sessions_expires", "expires_at"),
+    Index("idx_auth_sessions_user", "user_id"),
+    sqlite_autoincrement=True,
+)
+
+# Failed-login counters per (username, client) pair, both stored as keyed
+# hashes. Unknown usernames are tracked exactly like real ones, so lockouts
+# do not reveal which accounts exist. A lock applies only to the client that
+# caused it, so nobody can lock the real teacher out.
+login_throttle = Table(
+    "login_throttle", metadata,
+    Column("username_key", String(64), primary_key=True),
+    Column("client_key", String(64), primary_key=True),
+    Column("failed_attempts", Integer, nullable=False, server_default="0"),
+    Column("locked_until", BigInteger, nullable=False, server_default="0"),
+    Column("updated_at", BigInteger, nullable=False),
+)
+
+# Small key/value table: schema version, catalogue file hash.
+meta = Table(
+    "meta", metadata,
+    Column("key", String(64), primary_key=True),
+    Column("value", Text, nullable=False),
+)
+
+# ---- Classrooms ---------------------------------------------------------------
+
+classrooms = Table(
+    "classrooms", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("name", String(120), nullable=False),
+    Column("branch", String(16), nullable=False),
+    Column("scheme", String(8), nullable=False),
+    Column("semester", Integer, nullable=False),
+    Column("section", String(10), nullable=False, server_default=""),
+    Column("join_code", String(8), nullable=False, unique=True),
+    Column("joining_open", Boolean, nullable=False, server_default="1"),
+    Column("class_teacher_id", Integer, ForeignKey("users.id"), nullable=False),
+    Column("created_at", DateTime, nullable=False),
+    Index("idx_classrooms_teacher", "class_teacher_id"),
+)
+
+classroom_mentors = Table(
+    "classroom_mentors", metadata,
+    Column("classroom_id", Integer, ForeignKey("classrooms.id", ondelete="CASCADE"), primary_key=True),
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Index("idx_classroom_mentors_user", "user_id"),
+)
+
+students = Table(
+    "students", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("classroom_id", Integer, ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False),
+    Column("usn", String(20), nullable=False),
+    Column("name", String(120), nullable=False),
+    Column("mentor_id", Integer, ForeignKey("users.id", ondelete="SET NULL")),
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="SET NULL"), unique=True),
+    Column("joined_at", DateTime),
+    UniqueConstraint("classroom_id", "usn", name="uq_students_classroom_usn"),
+    Index("idx_students_mentor", "mentor_id"),
+)
+
+# The VTU catalogue, loaded from data/vtu/subjects.csv (see backend/catalogue.py).
+# A subject code is unique within one scheme + branch.
+subjects = Table(
+    "subjects", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("scheme", String(8), nullable=False),
+    Column("branch", String(16), nullable=False),
+    Column("semester", Integer, nullable=False),
+    Column("code", String(20), nullable=False),
+    Column("title", String(200), nullable=False),
+    Column("credits", Float),
+    Column("type", String(40), nullable=False, server_default=""),
+    Column("areas", String(80), nullable=False, server_default=""),
+    Column("elective", Boolean, nullable=False, server_default="0"),
+    Column("cie_max", Integer, nullable=False, server_default="50"),
+    Column("see_max", Integer, nullable=False, server_default="50"),
+    UniqueConstraint("scheme", "branch", "code", name="uq_subjects_scheme_branch_code"),
+    Index("idx_subjects_scheme_branch_semester", "scheme", "branch", "semester"),
+)
+
+marks = Table(
+    "marks", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("student_id", Integer, ForeignKey("students.id", ondelete="CASCADE"), nullable=False),
+    Column("subject_code", String(20), nullable=False),
+    Column("semester", Integer, nullable=False),
+    Column("cie", Float, nullable=False),
+    Column("see", Float),
+    Column("total", Float, nullable=False),
+    Column("result", String(4), nullable=False),
+    Column("exam", String(40)),
+    Column("updated_by", Integer, ForeignKey("users.id", ondelete="SET NULL")),
+    Column("updated_at", DateTime, nullable=False),
+    UniqueConstraint("student_id", "subject_code", name="uq_marks_student_subject"),
+)
+
+files = Table(
+    "files", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("classroom_id", Integer, ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False),
+    Column("name", String(120), nullable=False),
+    Column("content_type", String(100), nullable=False),
+    Column("size", Integer, nullable=False),
+    Column("data", LargeBinary, nullable=False),
+    Column("uploaded_by", Integer, ForeignKey("users.id", ondelete="SET NULL")),
+    Column("created_at", DateTime, nullable=False),
+    Index("idx_files_classroom", "classroom_id"),
+)
+
+journeys = Table(
+    "journeys", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("classroom_id", Integer, ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False),
+    Column("title", String(160), nullable=False),
+    Column("area", String(20)),
+    Column("description", Text, nullable=False, server_default=""),
+    Column("source", String(8), nullable=False, server_default="staff"),
+    Column("created_by", Integer, ForeignKey("users.id", ondelete="SET NULL")),
+    Column("created_at", DateTime, nullable=False),
+    Index("idx_journeys_classroom", "classroom_id"),
+)
+# At most one built-in ("auto") journey per area in a classroom.
+_auto_only = journeys.c.source == "auto"
+Index(
+    "uq_journeys_auto_area", journeys.c.classroom_id, journeys.c.area, unique=True,
+    sqlite_where=_auto_only, postgresql_where=_auto_only,
+)
+
+journey_steps = Table(
+    "journey_steps", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("journey_id", Integer, ForeignKey("journeys.id", ondelete="CASCADE"), nullable=False),
+    Column("position", Integer, nullable=False),
+    Column("title", String(160), nullable=False),
+    Column("description", Text, nullable=False, server_default=""),
+    Column("kind", String(12), nullable=False),
+    Column("resource_url", String(500), nullable=False, server_default=""),
+    Column("resource_label", String(120), nullable=False, server_default=""),
+    Column("file_id", Integer, ForeignKey("files.id", ondelete="SET NULL")),
+    Index("idx_journey_steps_journey", "journey_id", "position"),
+)
+
+journey_assignments = Table(
+    "journey_assignments", metadata,
+    Column("journey_id", Integer, ForeignKey("journeys.id", ondelete="CASCADE"), primary_key=True),
+    Column("student_id", Integer, ForeignKey("students.id", ondelete="CASCADE"), primary_key=True),
+    Column("assigned_by", Integer, ForeignKey("users.id", ondelete="SET NULL")),
+    Column("assigned_at", DateTime, nullable=False),
+    Index("idx_journey_assignments_student", "student_id"),
+)
+
+step_progress = Table(
+    "step_progress", metadata,
+    Column("step_id", Integer, ForeignKey("journey_steps.id", ondelete="CASCADE"), primary_key=True),
+    Column("student_id", Integer, ForeignKey("students.id", ondelete="CASCADE"), primary_key=True),
+    Column("opened_at", DateTime),
+    Column("completed_at", DateTime),
+    Index("idx_step_progress_student", "student_id"),
+)
+
+assignments = Table(
+    "assignments", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("classroom_id", Integer, ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False),
+    Column("title", String(160), nullable=False),
+    Column("description", Text, nullable=False, server_default=""),
+    Column("subject_code", String(20)),
+    Column("link", String(500)),
+    Column("file_id", Integer, ForeignKey("files.id", ondelete="SET NULL")),
+    Column("due_date", Date),
+    Column("audience", String(10), nullable=False),
+    Column("created_by", Integer, ForeignKey("users.id", ondelete="SET NULL")),
+    Column("created_at", DateTime, nullable=False),
+    Index("idx_assignments_classroom", "classroom_id"),
+)
+
+assignment_targets = Table(
+    "assignment_targets", metadata,
+    Column("assignment_id", Integer, ForeignKey("assignments.id", ondelete="CASCADE"), primary_key=True),
+    Column("student_id", Integer, ForeignKey("students.id", ondelete="CASCADE"), primary_key=True),
+    Index("idx_assignment_targets_student", "student_id"),
+)
+
+assignment_status = Table(
+    "assignment_status", metadata,
+    Column("assignment_id", Integer, ForeignKey("assignments.id", ondelete="CASCADE"), primary_key=True),
+    Column("student_id", Integer, ForeignKey("students.id", ondelete="CASCADE"), primary_key=True),
+    Column("done_at", DateTime, nullable=False),
+)
+
+
+# --------------------------------------------------------------------------
+# Engines
+# --------------------------------------------------------------------------
+
+_engines = {}
+_engines_lock = threading.Lock()
+
+
+def normalise_database_url(url):
+    """Accept postgres:// and postgresql:// URLs (Neon, Heroku style) for psycopg 3.
+
+    Query options such as sslmode=require and channel_binding=require are kept
+    and passed on to libpq unchanged.
+    """
+    url = str(url).strip()
+    for prefix in ("postgres://", "postgresql://", "postgresql+psycopg2://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
+def is_url(db):
+    return "://" in str(db)
+
+
+def _create_private_file(path):
+    """Create the SQLite file ourselves so it is never readable by others,
+    not even for a moment. SQLite gives -wal/-shm files the same mode."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600))
+
+
+def _sqlite_engine(url):
+    engine = create_engine(url, connect_args={"timeout": 5.0})
+
+    @event.listens_for(engine, "connect")
+    def on_connect(dbapi_connection, _record):
+        # Let SQLAlchemy (not the sqlite3 module) decide when a transaction
+        # starts, so "BEGIN IMMEDIATE" below really is the first statement.
+        dbapi_connection.isolation_level = None
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys = ON")
+        cursor.execute("PRAGMA busy_timeout = 5000")
+        cursor.close()
+
+    @event.listens_for(engine, "begin")
+    def on_begin(connection):
+        # write() asks for IMMEDIATE: take the write lock before reading, so a
+        # read-then-write transaction can never be overtaken by another writer.
+        if connection.get_execution_options().get("sqlite_begin") == "IMMEDIATE":
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+        else:
+            connection.exec_driver_sql("BEGIN")
+
+    return engine
+
+
+def _postgres_engine(url):
+    # Serverless friendly: few connections per process, checked before use
+    # (Neon closes idle connections), recycled after 5 minutes. Automatic
+    # prepared statements are off so PgBouncer-style poolers work.
+    return create_engine(
+        url,
+        pool_size=2,
+        max_overflow=3,
+        pool_timeout=15,
+        pool_pre_ping=True,
+        pool_recycle=300,
+        connect_args={"prepare_threshold": None, "connect_timeout": 10},
+    )
+
+
+def engine_for(db):
+    """Return the shared Engine for an Engine, a database URL or a SQLite path."""
+    if isinstance(db, Engine):
+        return db
+    key = normalise_database_url(db) if is_url(db) else str(Path(db))
+    with _engines_lock:
+        engine = _engines.get(key)
+        if engine is None:
+            if is_url(key):
+                url = make_url(key)
+                if url.get_backend_name() == "sqlite":
+                    if url.database:
+                        _create_private_file(url.database)
+                    engine = _sqlite_engine(url)
+                elif url.get_backend_name() == "postgresql":
+                    engine = _postgres_engine(url)
+                else:
+                    raise ValueError("Only SQLite and PostgreSQL databases are supported.")
+            else:
+                _create_private_file(key)
+                engine = _sqlite_engine(f"sqlite:///{key}")
+            _engines[key] = engine
+    return engine
+
+
+def dispose_engine(db):
+    """Close the pooled connections of one database and forget its engine."""
+    key = normalise_database_url(db) if is_url(db) else str(Path(db))
+    with _engines_lock:
+        engine = _engines.pop(key, None)
+    if engine is not None:
+        engine.dispose()
+
+
+def dispose_all():
+    with _engines_lock:
+        engines = list(_engines.values())
+        _engines.clear()
+    for engine in engines:
+        engine.dispose()
+
+
+def is_sqlite(db):
+    return engine_for(db).dialect.name == "sqlite"
+
 
 @contextmanager
-def connect(db_path):
-    """Open a connection, commit on success, roll back on error, always close."""
-    connection = sqlite3.connect(str(db_path), timeout=5.0)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
-    connection.execute("PRAGMA busy_timeout = 5000")
-    try:
+def read(db):
+    """A connection for reading; whatever it did is rolled back on exit."""
+    with engine_for(db).connect() as connection:
         yield connection
-        connection.commit()
-    except Exception:
-        connection.rollback()
-        raise
-    finally:
-        connection.close()
 
+
+@contextmanager
+def write(db):
+    """A transaction: commit on success, roll back on error.
+
+    On SQLite it starts with BEGIN IMMEDIATE (the write lock is taken first);
+    PostgreSQL ignores the option and uses its normal row locking.
+    """
+    with engine_for(db).connect() as connection:
+        connection.execution_options(sqlite_begin="IMMEDIATE")
+        with connection.begin():
+            yield connection
+
+
+def upsert(connection, table):
+    """INSERT ... ON CONFLICT for the dialect of this connection."""
+    if connection.dialect.name == "postgresql":
+        return pg_dialect.insert(table)
+    return sqlite_dialect.insert(table)
+
+
+# --------------------------------------------------------------------------
+# SQLite migration helpers (old database files)
+# --------------------------------------------------------------------------
 
 def existing_columns(cursor, table_name):
     if table_name not in MIGRATION_COLUMNS or not _IDENTIFIER.match(table_name):
@@ -81,7 +487,7 @@ def existing_columns(cursor, table_name):
 
 
 def ensure_column(cursor, table_name, column_name, column_definition=None):
-    """Add a column to an old database file if it is missing.
+    """Add a column to an old SQLite file if it is missing.
 
     Only identifiers from MIGRATION_COLUMNS are accepted, so this f-string SQL
     can never receive user input.
@@ -96,107 +502,133 @@ def ensure_column(cursor, table_name, column_name, column_definition=None):
         cursor.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {definition}")
 
 
-# --------------------------------------------------------------------------
-# Schema and migrations
-# --------------------------------------------------------------------------
+def _sqlite_columns(cursor, table_name):
+    cursor.execute("SELECT name FROM pragma_table_info(?)", (table_name,))
+    return {row[0] for row in cursor.fetchall()}
 
-def init_db(db_path):
-    """Create tables and upgrade older database files in place."""
-    db_path = Path(db_path)
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    if not db_path.exists():
-        # Create the file ourselves so it is never readable by others, not
-        # even for a moment. SQLite gives -wal/-shm files the same mode.
-        os.close(os.open(db_path, os.O_WRONLY | os.O_CREAT, 0o600))
 
-    with connect(db_path) as connection:
+def _rebuild_users_table(cursor):
+    """Give an old users table the new roles and the display_name column.
+
+    SQLite cannot change a CHECK constraint, so the table is rebuilt the way
+    the SQLite manual describes: create the new table, copy every row (ids
+    kept, so logins stay valid), drop the old one, rename. Foreign keys are
+    switched off meanwhile so auth_sessions rows are not cascaded away.
+    """
+    new_table = users.to_metadata(MetaData(), name="users_new")
+    create_sql = str(CreateTable(new_table).compile(dialect=sqlite_dialect.dialect()))
+    cursor.execute("PRAGMA foreign_keys = OFF")
+    try:
+        cursor.execute("BEGIN IMMEDIATE")
+        try:
+            cursor.execute("DROP TABLE IF EXISTS users_new")
+            cursor.execute(create_sql)
+            cursor.execute(
+                "INSERT INTO users_new (id, username, password_hash, role, display_name, created_at)"
+                " SELECT id, username, password_hash, role, NULL, created_at FROM users"
+            )
+            cursor.execute("DROP TABLE users")
+            cursor.execute("ALTER TABLE users_new RENAME TO users")
+            cursor.execute("PRAGMA foreign_key_check")
+            if cursor.fetchall():
+                raise RuntimeError("Foreign key check failed while migrating the users table.")
+            cursor.execute("COMMIT")
+        except Exception:
+            cursor.execute("ROLLBACK")
+            raise
+    finally:
+        cursor.execute("PRAGMA foreign_keys = ON")
+    logger.info("Migrated the users table (new roles and display_name).")
+
+
+def _migrate_sqlite(engine):
+    """Upgrade older SQLite files in place, before create_all()."""
+    raw = engine.raw_connection()
+    try:
+        cursor = raw.cursor()
         # WAL lets the history page read while a prediction is being written.
-        connection.execute("PRAGMA journal_mode = WAL")
-        cursor = connection.cursor()
-        cursor.execute(
-            """
-            CREATE TABLE IF NOT EXISTS predictions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                attendance REAL NOT NULL,
-                previous_marks REAL NOT NULL,
-                study_hours REAL NOT NULL,
-                assignment_score REAL NOT NULL,
-                internal_score REAL NOT NULL,
-                backlogs INTEGER NOT NULL,
-                weak_subject TEXT NOT NULL,
-                learning_style TEXT NOT NULL,
-                prediction TEXT NOT NULL,
-                risk_level TEXT,
-                confidence REAL,
-                model_name TEXT,
-                reasons TEXT NOT NULL,
-                learning_path TEXT NOT NULL,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-            """
-        )
-        # Version 1 databases only had the original columns; add the new ones.
-        for column_name in MIGRATION_COLUMNS["predictions"]:
-            ensure_column(cursor, "predictions", column_name)
-
-        cursor.execute(
-            "CREATE INDEX IF NOT EXISTS idx_predictions_created_at ON predictions(created_at)"
-        )
-        cursor.execute(
-            "CREATE INDEX IF NOT EXISTS idx_predictions_prediction ON predictions(prediction)"
-        )
-
-        cursor.execute(
-            """
-            CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-                password_hash TEXT NOT NULL,
-                role TEXT NOT NULL DEFAULT 'teacher' CHECK (role IN ('teacher', 'admin')),
-                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-            )
-            """
-        )
-        # One row per logged-in browser. Deleting the row ends that login even
-        # if someone kept a copy of the (signed) cookie.
-        cursor.execute(
-            """
-            CREATE TABLE IF NOT EXISTS auth_sessions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                session_hash TEXT NOT NULL UNIQUE,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                created_at INTEGER NOT NULL,
-                expires_at INTEGER NOT NULL
-            )
-            """
-        )
-        cursor.execute(
-            "CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at)"
-        )
-        # Failed-login counters per (username, client) pair, both stored as
-        # keyed hashes. Unknown usernames are tracked exactly like real ones,
-        # so lockouts do not reveal which accounts exist. A lock applies only
-        # to the client that caused it, so nobody can lock the real teacher out.
-        throttle_columns = {row[1] for row in cursor.execute("PRAGMA table_info(login_throttle)")}
-        if throttle_columns and "client_key" not in throttle_columns:
+        cursor.execute("PRAGMA journal_mode = WAL")
+        cursor.fetchall()
+        tables = {row[0] for row in cursor.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if "predictions" in tables:
+            # Version 1 databases only had the original columns; add the new ones.
+            for column_name in MIGRATION_COLUMNS["predictions"]:
+                ensure_column(cursor, "predictions", column_name)
+        if "login_throttle" in tables and "client_key" not in _sqlite_columns(cursor, "login_throttle"):
             # Version 2 had one counter per username. The table only holds
             # short-lived counters, so it is simply rebuilt.
             cursor.execute("DROP TABLE login_throttle")
-        cursor.execute(
-            """
-            CREATE TABLE IF NOT EXISTS login_throttle (
-                username_key TEXT NOT NULL,
-                client_key TEXT NOT NULL,
-                failed_attempts INTEGER NOT NULL DEFAULT 0,
-                locked_until INTEGER NOT NULL DEFAULT 0,
-                updated_at INTEGER NOT NULL,
-                PRIMARY KEY (username_key, client_key)
-            )
-            """
-        )
-        cursor.execute(f"PRAGMA user_version = {int(SCHEMA_VERSION)}")
+        if "users" in tables and "display_name" not in _sqlite_columns(cursor, "users"):
+            _rebuild_users_table(cursor)
+        cursor.close()
+    finally:
+        raw.close()
 
-    restrict_permissions(db_path)
+
+def _set_sqlite_user_version(engine):
+    raw = engine.raw_connection()
+    try:
+        raw.cursor().execute(f"PRAGMA user_version = {int(SCHEMA_VERSION)}")
+    finally:
+        raw.close()
+
+
+# --------------------------------------------------------------------------
+# Schema
+# --------------------------------------------------------------------------
+
+def _stored_schema_version(engine):
+    try:
+        with engine.connect() as connection:
+            value = connection.execute(select(meta.c.value).where(meta.c.key == "schema_version")).scalar()
+    except SQLAlchemyError:
+        return None  # no meta table yet
+    return value
+
+
+def init_db(db):
+    """Create missing tables and upgrade older databases. Safe to run often."""
+    engine = engine_for(db)
+    if engine.dialect.name == "sqlite":
+        _migrate_sqlite(engine)
+        metadata.create_all(engine)
+        # create_all() skips tables that exist; make sure their indexes do too
+        # (the rebuilt users table needs its case-insensitive unique index).
+        with write(engine) as connection:
+            for table in metadata.sorted_tables:
+                for index in table.indexes:
+                    connection.execute(CreateIndex(index, if_not_exists=True))
+        with write(engine) as connection:
+            _set_meta(connection, "schema_version", str(SCHEMA_VERSION))
+        _set_sqlite_user_version(engine)
+        if engine.url.database:
+            restrict_permissions(engine.url.database)
+        return engine
+
+    # PostgreSQL: a cold start only reads one row when the schema is current.
+    if _stored_schema_version(engine) == str(SCHEMA_VERSION):
+        return engine
+    with engine.begin() as connection:
+        # Two instances starting at once must not both create the tables.
+        connection.execute(text("SELECT pg_advisory_xact_lock(4242001)"))
+        metadata.create_all(connection)
+        _set_meta(connection, "schema_version", str(SCHEMA_VERSION))
+    return engine
+
+
+def _set_meta(connection, key, value):
+    statement = upsert(connection, meta).values(key=key, value=value)
+    connection.execute(statement.on_conflict_do_update(index_elements=["key"], set_={"value": value}))
+
+
+def get_meta(db, key):
+    with read(db) as connection:
+        return connection.execute(select(meta.c.value).where(meta.c.key == key)).scalar()
+
+
+def set_meta(db, key, value):
+    with write(db) as connection:
+        _set_meta(connection, key, value)
 
 
 def restrict_permissions(db_path):
@@ -214,7 +646,7 @@ def restrict_permissions(db_path):
 # --------------------------------------------------------------------------
 
 def save_prediction(
-    db_path,
+    db,
     student,
     prediction,
     reasons,
@@ -233,62 +665,52 @@ def save_prediction(
     reason_texts = [str(item["reason"]) for item in reasons]
     path_items = [str(item) for item in learning_path]
 
-    with connect(db_path) as connection:
-        cursor = connection.execute(
-            """
-            INSERT INTO predictions (
-                attendance, previous_marks, study_hours, assignment_score,
-                internal_score, backlogs, weak_subject, learning_style,
-                prediction, risk_level, confidence, model_name,
-                reasons, learning_path,
-                reasons_json, learning_path_json, class_probabilities
+    with write(db) as connection:
+        row_id = connection.execute(
+            predictions.insert().values(
+                attendance=float(student["attendance"]),
+                previous_marks=float(student["previous_marks"]),
+                study_hours=float(student["study_hours"]),
+                assignment_score=float(student["assignment_score"]),
+                internal_score=float(student["internal_score"]),
+                backlogs=int(student["backlogs"]),
+                weak_subject=student["weak_subject"],
+                learning_style=student["learning_style"],
+                prediction=prediction,
+                risk_level=risk_level,
+                confidence=confidence,
+                model_name=model_name,
+                # The text is stored once, as JSON (see the table comment).
+                reasons="",
+                learning_path="",
+                reasons_json=json.dumps(reason_texts),
+                learning_path_json=json.dumps(path_items),
+                class_probabilities=json.dumps(class_probabilities or {}),
+                created_at=utcnow(),
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                float(student["attendance"]),
-                float(student["previous_marks"]),
-                float(student["study_hours"]),
-                float(student["assignment_score"]),
-                float(student["internal_score"]),
-                int(student["backlogs"]),
-                student["weak_subject"],
-                student["learning_style"],
-                prediction,
-                risk_level,
-                confidence,
-                model_name,
-                # The text is stored once, as JSON. The legacy text columns are
-                # NOT NULL in old files, so they get "" (old rows keep theirs
-                # and are still read by _json_list_or_split).
-                "",
-                "",
-                json.dumps(reason_texts),
-                json.dumps(path_items),
-                json.dumps(class_probabilities or {}),
-            ),
-        )
-        row_id = cursor.lastrowid
+        ).inserted_primary_key[0]
         if max_rows:
             # Delete everything older than the newest max_rows rows.
-            connection.execute(
-                """
-                DELETE FROM predictions
-                WHERE id <= (SELECT id FROM predictions ORDER BY id DESC LIMIT 1 OFFSET ?)
-                """,
-                (int(max_rows),),
-            )
-        return row_id
+            cutoff = connection.execute(
+                select(predictions.c.id).order_by(predictions.c.id.desc()).limit(1).offset(int(max_rows))
+            ).scalar()
+            if cutoff is not None:
+                connection.execute(predictions.delete().where(predictions.c.id <= cutoff))
+        return int(row_id)
 
 
-def _sqlite_time_to_iso(value):
-    """SQLite CURRENT_TIMESTAMP is UTC 'YYYY-MM-DD HH:MM:SS'; return ISO 8601."""
+def iso_utc(value):
+    """A stored UTC time (datetime or SQLite text) as ISO 8601 with a Z."""
     if not value:
         return None
-    text = str(value).strip().replace(" ", "T")
-    if not text.endswith("Z") and "+" not in text[10:]:
-        text += "Z"
-    return text
+    if isinstance(value, datetime):
+        if value.tzinfo is not None:
+            value = value.astimezone(timezone.utc).replace(tzinfo=None)
+        return value.replace(microsecond=0).isoformat() + "Z"
+    text_value = str(value).strip().replace(" ", "T")
+    if not text_value.endswith("Z") and "+" not in text_value[10:]:
+        text_value += "Z"
+    return text_value
 
 
 def _json_list_or_split(json_text, legacy_text):
@@ -305,7 +727,7 @@ def _json_list_or_split(json_text, legacy_text):
 
 
 def _history_row(row):
-    item = {"id": row["id"], "created_at": _sqlite_time_to_iso(row["created_at"])}
+    item = {"id": row["id"], "created_at": iso_utc(row["created_at"])}
     for field in RAW_INPUT_FIELDS:
         item[field] = row[field]
     item.update({
@@ -319,58 +741,47 @@ def _history_row(row):
     return item
 
 
-def list_predictions(db_path, limit=25, offset=0):
+def list_predictions(db, limit=25, offset=0):
     """Return (items, total) for one page of history, newest first."""
-    with connect(db_path) as connection:
-        total = connection.execute("SELECT COUNT(*) FROM predictions").fetchone()[0]
+    with read(db) as connection:
+        total = connection.execute(select(func.count()).select_from(predictions)).scalar()
         rows = connection.execute(
-            """
-            SELECT id, created_at, attendance, previous_marks, study_hours,
-                   assignment_score, internal_score, backlogs, weak_subject,
-                   learning_style, prediction, risk_level, confidence, model_name,
-                   reasons, learning_path, reasons_json, learning_path_json
-            FROM predictions
-            ORDER BY id DESC
-            LIMIT ? OFFSET ?
-            """,
-            (int(limit), int(offset)),
-        ).fetchall()
+            select(predictions).order_by(predictions.c.id.desc()).limit(int(limit)).offset(int(offset))
+        ).mappings().all()
     return [_history_row(row) for row in rows], int(total)
 
 
-def prediction_stats(db_path, days=14, today=None):
+def prediction_stats(db, days=14, today=None):
     """Totals per class, average confidence and a per-day count series."""
     today = today or datetime.now(timezone.utc).date()
     first_day = today - timedelta(days=days - 1)
+    day = func.date(predictions.c.created_at)
 
-    with connect(db_path) as connection:
-        total = connection.execute("SELECT COUNT(*) FROM predictions").fetchone()[0]
+    with read(db) as connection:
+        total = connection.execute(select(func.count()).select_from(predictions)).scalar()
         class_rows = connection.execute(
-            "SELECT prediction, COUNT(*) AS n FROM predictions GROUP BY prediction"
-        ).fetchall()
+            select(predictions.c.prediction, func.count().label("n")).group_by(predictions.c.prediction)
+        ).all()
         average = connection.execute(
-            "SELECT AVG(confidence) FROM predictions WHERE confidence IS NOT NULL"
-        ).fetchone()[0]
+            select(func.avg(predictions.c.confidence)).where(predictions.c.confidence.isnot(None))
+        ).scalar()
         daily_rows = connection.execute(
-            """
-            SELECT date(created_at) AS day, COUNT(*) AS n
-            FROM predictions
-            WHERE created_at >= ?
-            GROUP BY day
-            """,
-            (first_day.isoformat() + " 00:00:00",),
-        ).fetchall()
+            select(day.label("day"), func.count().label("n"))
+            .where(predictions.c.created_at >= datetime.combine(first_day, datetime.min.time()))
+            .group_by(day)
+        ).all()
 
     by_class = {label: 0 for label in PERFORMANCE_CLASSES}
-    for row in class_rows:
-        if row["prediction"] in by_class:
-            by_class[row["prediction"]] = int(row["n"])
+    for prediction, count in class_rows:
+        if prediction in by_class:
+            by_class[prediction] = int(count)
 
-    counts_by_day = {row["day"]: int(row["n"]) for row in daily_rows}
+    # SQLite's date() gives text, PostgreSQL's a date: compare as ISO text.
+    counts_by_day = {str(row_day)[:10]: int(count) for row_day, count in daily_rows}
     daily = []
     for offset in range(days):
-        day = (first_day + timedelta(days=offset)).isoformat()
-        daily.append({"date": day, "count": counts_by_day.get(day, 0)})
+        date_text = (first_day + timedelta(days=offset)).isoformat()
+        daily.append({"date": date_text, "count": counts_by_day.get(date_text, 0)})
 
     return {
         "total_predictions": int(total),
@@ -384,116 +795,132 @@ def prediction_stats(db_path, days=14, today=None):
 # Users
 # --------------------------------------------------------------------------
 
-def count_users(db_path):
-    with connect(db_path) as connection:
-        return int(connection.execute("SELECT COUNT(*) FROM users").fetchone()[0])
+USER_COLUMNS = (users.c.id, users.c.username, users.c.role, users.c.display_name, users.c.created_at)
 
 
-def create_user(db_path, username, password_hash, role="teacher"):
-    with connect(db_path) as connection:
-        cursor = connection.execute(
-            "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
-            (username, password_hash, role),
+def username_matches(username):
+    """Case-insensitive username comparison, done by the database on both sides."""
+    return func.lower(users.c.username) == func.lower(username)
+
+
+def count_users(db):
+    with read(db) as connection:
+        return int(connection.execute(select(func.count()).select_from(users)).scalar())
+
+
+def insert_user(connection, username, password_hash, role="teacher", display_name=None):
+    """Insert a user inside an existing transaction and return its id."""
+    if role not in USER_ROLES:
+        raise ValueError(f"Unknown role {role!r}.")
+    return int(connection.execute(
+        users.insert().values(
+            username=username, password_hash=password_hash, role=role,
+            display_name=display_name, created_at=utcnow(),
         )
-        return cursor.lastrowid
+    ).inserted_primary_key[0])
 
 
-def create_first_user(db_path, username, password_hash, role="teacher"):
+def create_user(db, username, password_hash, role="teacher", display_name=None):
+    with write(db) as connection:
+        return insert_user(connection, username, password_hash, role, display_name)
+
+
+def create_first_user(db, username, password_hash, role="teacher"):
     """Create a user only if the table is empty (safe if two processes start)."""
-    with connect(db_path) as connection:
-        connection.execute("BEGIN IMMEDIATE")
-        existing = connection.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+    with write(db) as connection:
+        if connection.dialect.name == "postgresql":
+            connection.execute(text("SELECT pg_advisory_xact_lock(4242002)"))
+        existing = connection.execute(select(func.count()).select_from(users)).scalar()
         if existing:
             return False
-        connection.execute(
-            "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
-            (username, password_hash, role),
-        )
+        insert_user(connection, username, password_hash, role)
         return True
 
 
-def get_user_by_username(db_path, username):
-    with connect(db_path) as connection:
+def get_user_by_username(db, username):
+    with read(db) as connection:
         row = connection.execute(
-            "SELECT id, username, password_hash, role, created_at FROM users WHERE username = ?",
-            (username,),
-        ).fetchone()
+            select(*USER_COLUMNS, users.c.password_hash).where(username_matches(username))
+        ).mappings().first()
     return dict(row) if row else None
 
 
-def list_users(db_path):
-    with connect(db_path) as connection:
-        rows = connection.execute(
-            "SELECT id, username, role, created_at FROM users ORDER BY id"
-        ).fetchall()
+def get_user(db, user_id):
+    with read(db) as connection:
+        row = connection.execute(select(*USER_COLUMNS).where(users.c.id == user_id)).mappings().first()
+    return dict(row) if row else None
+
+
+def list_users(db):
+    with read(db) as connection:
+        rows = connection.execute(select(*USER_COLUMNS).order_by(users.c.id)).mappings().all()
     return [dict(row) for row in rows]
 
 
-def update_password(db_path, user_id, password_hash):
+def update_password(db, user_id, password_hash):
     """Change a password and end every existing login of that user."""
-    with connect(db_path) as connection:
-        connection.execute(
-            "UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id)
-        )
-        connection.execute("DELETE FROM auth_sessions WHERE user_id = ?", (user_id,))
+    with write(db) as connection:
+        connection.execute(users.update().where(users.c.id == user_id).values(password_hash=password_hash))
+        connection.execute(auth_sessions.delete().where(auth_sessions.c.user_id == user_id))
+
+
+def delete_users(connection, user_ids):
+    """Delete accounts (their login sessions go with them) inside a transaction."""
+    user_ids = [user_id for user_id in user_ids if user_id is not None]
+    if not user_ids:
+        return 0
+    connection.execute(auth_sessions.delete().where(auth_sessions.c.user_id.in_(user_ids)))
+    return connection.execute(users.delete().where(users.c.id.in_(user_ids))).rowcount
 
 
 # --------------------------------------------------------------------------
 # Login sessions
 # --------------------------------------------------------------------------
 
-def create_auth_session(db_path, session_hash, user_id, lifetime_seconds, now=None):
+def create_auth_session(db, session_hash, user_id, lifetime_seconds, now=None):
     now = int(now if now is not None else time.time())
-    with connect(db_path) as connection:
-        connection.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (now,))
-        connection.execute(
-            """
-            INSERT INTO auth_sessions (session_hash, user_id, created_at, expires_at)
-            VALUES (?, ?, ?, ?)
-            """,
-            (session_hash, user_id, now, now + int(lifetime_seconds)),
-        )
+    with write(db) as connection:
+        connection.execute(auth_sessions.delete().where(auth_sessions.c.expires_at <= now))
+        connection.execute(auth_sessions.insert().values(
+            session_hash=session_hash, user_id=user_id, created_at=now,
+            expires_at=now + int(lifetime_seconds),
+        ))
 
 
-def get_session_user(db_path, session_hash, now=None):
+def get_session_user(db, session_hash, now=None):
     now = int(now if now is not None else time.time())
-    with connect(db_path) as connection:
+    with read(db) as connection:
         row = connection.execute(
-            """
-            SELECT users.id, users.username, users.role
-            FROM auth_sessions
-            JOIN users ON users.id = auth_sessions.user_id
-            WHERE auth_sessions.session_hash = ? AND auth_sessions.expires_at > ?
-            """,
-            (session_hash, now),
-        ).fetchone()
+            select(users.c.id, users.c.username, users.c.role, users.c.display_name)
+            .select_from(auth_sessions.join(users, users.c.id == auth_sessions.c.user_id))
+            .where(auth_sessions.c.session_hash == session_hash, auth_sessions.c.expires_at > now)
+        ).mappings().first()
     return dict(row) if row else None
 
 
-def delete_auth_session(db_path, session_hash):
-    with connect(db_path) as connection:
-        connection.execute("DELETE FROM auth_sessions WHERE session_hash = ?", (session_hash,))
+def delete_auth_session(db, session_hash):
+    with write(db) as connection:
+        connection.execute(auth_sessions.delete().where(auth_sessions.c.session_hash == session_hash))
 
 
 # --------------------------------------------------------------------------
 # Failed-login throttle
 # --------------------------------------------------------------------------
 
-def get_login_throttle(db_path, username_key, client_key):
-    with connect(db_path) as connection:
+def get_login_throttle(db, username_key, client_key):
+    with read(db) as connection:
         row = connection.execute(
-            """
-            SELECT failed_attempts, locked_until FROM login_throttle
-            WHERE username_key = ? AND client_key = ?
-            """,
-            (username_key, client_key),
-        ).fetchone()
+            select(login_throttle.c.failed_attempts, login_throttle.c.locked_until).where(
+                login_throttle.c.username_key == username_key,
+                login_throttle.c.client_key == client_key,
+            )
+        ).first()
     if not row:
         return {"failed_attempts": 0, "locked_until": 0}
-    return {"failed_attempts": int(row["failed_attempts"]), "locked_until": int(row["locked_until"])}
+    return {"failed_attempts": int(row[0]), "locked_until": int(row[1])}
 
 
-def reserve_login_attempt(db_path, username_key, client_key, max_failures, lock_seconds, now=None):
+def reserve_login_attempt(db, username_key, client_key, max_failures, lock_seconds, now=None):
     """Check the lock and count this attempt as a failure, in ONE transaction.
 
     Call it BEFORE checking the password. Returns 0 when the attempt may go
@@ -502,47 +929,47 @@ def reserve_login_attempt(db_path, username_key, client_key, max_failures, lock_
     cannot all pass the check before any failure is recorded; a successful
     login then removes the counter with clear_login_throttle().
 
+    Atomicity: on SQLite the transaction starts with BEGIN IMMEDIATE (one
+    writer at a time). On PostgreSQL the counter row is first created if
+    missing (INSERT ... ON CONFLICT DO NOTHING) and then locked with
+    SELECT ... FOR UPDATE, so parallel attempts queue on that row.
+
     The attempt that reaches max_failures sets the lock; each further failure
     after a lock doubles the lock time (capped at 16x), i.e. a backoff.
     """
     now = int(now if now is not None else time.time())
-    with connect(db_path) as connection:
-        connection.execute("BEGIN IMMEDIATE")  # take the write lock before reading
+    key_filter = (login_throttle.c.username_key == username_key, login_throttle.c.client_key == client_key)
+    with write(db) as connection:
         # Housekeeping: forget stale, unlocked counters after a day.
+        connection.execute(login_throttle.delete().where(
+            login_throttle.c.updated_at < now - 86400, login_throttle.c.locked_until < now,
+        ))
         connection.execute(
-            "DELETE FROM login_throttle WHERE updated_at < ? AND locked_until < ?",
-            (now - 86400, now),
+            upsert(connection, login_throttle)
+            .values(username_key=username_key, client_key=client_key,
+                    failed_attempts=0, locked_until=0, updated_at=now)
+            .on_conflict_do_nothing(index_elements=["username_key", "client_key"])
         )
         row = connection.execute(
-            """
-            SELECT failed_attempts, locked_until FROM login_throttle
-            WHERE username_key = ? AND client_key = ?
-            """,
-            (username_key, client_key),
-        ).fetchone()
-        if row and int(row["locked_until"]) > now:
-            return int(row["locked_until"]) - now
+            select(login_throttle.c.failed_attempts, login_throttle.c.locked_until)
+            .where(*key_filter).with_for_update()
+        ).first()
+        if int(row[1]) > now:
+            return int(row[1]) - now
 
-        failures = (int(row["failed_attempts"]) if row else 0) + 1
+        failures = int(row[0]) + 1
         locked_until = 0
         if failures >= max_failures:
             multiplier = 2 ** min(failures - max_failures, 4)
             locked_until = now + int(lock_seconds) * multiplier
         connection.execute(
-            """
-            INSERT INTO login_throttle (username_key, client_key, failed_attempts, locked_until, updated_at)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(username_key, client_key) DO UPDATE SET
-                failed_attempts = excluded.failed_attempts,
-                locked_until = excluded.locked_until,
-                updated_at = excluded.updated_at
-            """,
-            (username_key, client_key, failures, locked_until, now),
+            login_throttle.update().where(*key_filter)
+            .values(failed_attempts=failures, locked_until=locked_until, updated_at=now)
         )
     return 0
 
 
-def clear_login_throttle(db_path, username_key):
+def clear_login_throttle(db, username_key):
     """Forget every counter of this username, from every client."""
-    with connect(db_path) as connection:
-        connection.execute("DELETE FROM login_throttle WHERE username_key = ?", (username_key,))
+    with write(db) as connection:
+        connection.execute(login_throttle.delete().where(login_throttle.c.username_key == username_key))

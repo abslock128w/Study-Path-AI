@@ -138,7 +138,7 @@ def register_security(app):
             response = app.response_class(status=204)
             if origin in app.config["ALLOWED_ORIGINS"]:
                 _add_cors_headers(response, origin)
-                response.headers["Access-Control-Allow-Methods"] = "GET, POST"
+                response.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, PUT, DELETE"
                 response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-CSRF-Token"
                 response.headers["Access-Control-Max-Age"] = "600"
             return response

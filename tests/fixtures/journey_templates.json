@@ -1,0 +1,11 @@
+{"templates": [
+  {"area": "mathematics", "label": "Mathematics", "title": "Rebuild your mathematics",
+   "description": "Fixture template.",
+   "steps": [
+     {"title": "Find the gaps", "description": "Solve a past paper.", "kind": "paper",
+      "resource_url": "https://example.edu/papers", "resource_label": "Model papers"},
+     {"title": "Revise", "description": "", "kind": "read", "resource_url": "", "resource_label": ""},
+     {"title": "Practise", "description": "", "kind": "practice", "resource_url": "", "resource_label": ""}
+   ]},
+  {"area": "programming", "title": "Broken", "steps": [{"title": "x", "kind": "dance"}]}
+]}

@@ -34,11 +34,19 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import database
 from backend.config import write_private_file
 from backend.errors import ApiError
-from backend.extensions import client_bucket
+from backend.extensions import client_bucket, db
 
 logger = logging.getLogger("studypath.auth")
 
+# Teachers and admins use the batch console and create classrooms.
 ROLES = ("teacher", "admin")
+TEACHER_ROLES = ROLES
+# Everyone who works with a classroom from the staff side.
+STAFF_ROLES = ("teacher", "admin", "mentor")
+# Roles manage.py may create (students only ever join through a classroom).
+CREATABLE_ROLES = ("teacher", "admin", "mentor")
+HOME_PAGES = {"student": "/me", "mentor": "/classroom", "teacher": "/classroom", "admin": "/classroom"}
+DISPLAY_NAME_MAX_LENGTH = 120
 USERNAME_MAX_LENGTH = 64
 PASSWORD_MAX_LENGTH = 1024
 INVALID_CREDENTIALS = "Invalid username or password."
@@ -165,39 +173,9 @@ def _session_hash(session_id):
 
 def authenticate(username, password, client_address):
     """Check credentials. Returns the user dict or raises ApiError (401/429)."""
-    config = current_app.config
-    db_path = config["DATABASE_PATH"]
-    tracker = current_app.extensions["ip_failure_tracker"]
-    client = client_bucket(client_address)
+    name_key, client = reserve_attempt(username, client_address)
 
-    # 1. Per client, across all usernames (memory). Counted before the check.
-    ip_wait = tracker.reserve(
-        client, config["LOGIN_IP_MAX_FAILURES"], config["LOGIN_IP_WINDOW_SECONDS"]
-    )
-    if ip_wait:
-        raise ApiError(
-            429, "too_many_attempts",
-            "Too many failed logins from this device. Please wait and try again.",
-            headers={"Retry-After": str(ip_wait)},
-        )
-
-    # 2. Per (username, client) in the database. Also counted BEFORE the slow
-    #    scrypt check, inside one transaction, so at most LOGIN_MAX_FAILURES
-    #    guesses are ever evaluated per lock period, even in parallel.
-    name_key = username_key(username, config["SECRET_KEY"])
-    wait = database.reserve_login_attempt(
-        db_path, name_key, client_key(client, config["SECRET_KEY"]),
-        config["LOGIN_MAX_FAILURES"], config["LOGIN_LOCK_SECONDS"],
-    )
-    if wait:
-        # Locked for this client: the password is not even checked.
-        raise ApiError(
-            429, "account_locked",
-            "Too many failed attempts for this account. Please try again later.",
-            headers={"Retry-After": str(wait)},
-        )
-
-    user = database.get_user_by_username(db_path, username)
+    user = database.get_user_by_username(db(), username)
     # Exactly one scrypt check on every path keeps the timing the same.
     stored_hash = user["password_hash"] if user else dummy_password_hash()
     password_ok = check_password_hash(stored_hash, password)
@@ -208,9 +186,64 @@ def authenticate(username, password, client_address):
         raise ApiError(401, "invalid_credentials", INVALID_CREDENTIALS)
 
     # Success: forget the failures of this username from every client.
-    database.clear_login_throttle(db_path, name_key)
-    tracker.clear(client)
+    clear_attempts(name_key, client)
     return user
+
+
+def reserve_attempt(name, client_address):
+    """Count one attempt (login, join, password change) BEFORE checking it.
+
+    1. Per client, across all names (memory).
+    2. Per (name, client) in the database, inside one transaction, so at most
+       LOGIN_MAX_FAILURES guesses are ever evaluated per lock period, even
+       in parallel.
+    Raises ApiError(429) when locked. Returns (name_key, client) for
+    clear_attempts() after a success.
+    """
+    config = current_app.config
+    tracker = current_app.extensions["ip_failure_tracker"]
+    client = client_bucket(client_address)
+
+    ip_wait = tracker.reserve(
+        client, config["LOGIN_IP_MAX_FAILURES"], config["LOGIN_IP_WINDOW_SECONDS"]
+    )
+    if ip_wait:
+        raise ApiError(
+            429, "too_many_attempts",
+            "Too many failed attempts from this device. Please wait and try again.",
+            headers={"Retry-After": str(ip_wait)},
+        )
+
+    name_key = username_key(name, config["SECRET_KEY"])
+    wait = database.reserve_login_attempt(
+        db(), name_key, client_key(client, config["SECRET_KEY"]),
+        config["LOGIN_MAX_FAILURES"], config["LOGIN_LOCK_SECONDS"],
+    )
+    if wait:
+        # Locked for this client: the secret is not even checked.
+        raise ApiError(
+            429, "account_locked",
+            "Too many failed attempts for this account. Please try again later.",
+            headers={"Retry-After": str(wait)},
+        )
+    return name_key, client
+
+
+def clear_attempts(name_key, client):
+    database.clear_login_throttle(db(), name_key)
+    current_app.extensions["ip_failure_tracker"].clear(client)
+
+
+def check_current_password(user, password, client_address):
+    """For a password change: the same throttling as a login."""
+    name_key, client = reserve_attempt(user["username"], client_address)
+    stored = database.get_user_by_username(db(), user["username"])
+    stored_hash = stored["password_hash"] if stored else dummy_password_hash()
+    password_ok = check_password_hash(stored_hash, password)
+    if stored is None or not password_ok:
+        raise ApiError(401, "invalid_credentials", "Your current password is not correct.",
+                       fields={"current_password": "Not correct."})
+    clear_attempts(name_key, client)
 
 
 def start_session(user):
@@ -219,7 +252,7 @@ def start_session(user):
     session.clear()
     session_id = secrets.token_urlsafe(32)
     lifetime = int(config["PERMANENT_SESSION_LIFETIME"].total_seconds())
-    database.create_auth_session(config["DATABASE_PATH"], _session_hash(session_id), user["id"], lifetime)
+    database.create_auth_session(db(), _session_hash(session_id), user["id"], lifetime)
     session.permanent = True
     session["auth_session"] = session_id
     logger.info("User logged in user_id=%s", user["id"])
@@ -228,7 +261,7 @@ def start_session(user):
 def end_session():
     session_id = session.get("auth_session")
     if session_id:
-        database.delete_auth_session(current_app.config["DATABASE_PATH"], _session_hash(session_id))
+        database.delete_auth_session(db(), _session_hash(session_id))
     session.clear()
 
 
@@ -239,7 +272,7 @@ def current_user():
     user = None
     session_id = session.get("auth_session")
     if isinstance(session_id, str) and session_id:
-        user = database.get_session_user(current_app.config["DATABASE_PATH"], _session_hash(session_id))
+        user = database.get_session_user(db(), _session_hash(session_id))
         if user is None:
             # Expired or revoked login: forget it but keep the CSRF token.
             session.pop("auth_session", None)
@@ -248,22 +281,43 @@ def current_user():
 
 
 def public_user(user):
-    return {"username": user["username"], "role": user["role"]} if user else None
+    """The User shape of the API: who is signed in and where their home page is."""
+    if not user:
+        return None
+    return {
+        "username": user["username"],
+        "role": user["role"],
+        "display_name": user.get("display_name") or user["username"],
+        "home": HOME_PAGES.get(user["role"], "/"),
+    }
+
+
+def clean_display_name(value):
+    """A person's name for display: control characters removed, 1-120 characters."""
+    from backend.security import clean_text  # local import: security imports errors only
+
+    name = " ".join(clean_text(value, DISPLAY_NAME_MAX_LENGTH * 2).split())
+    if not name:
+        raise ValueError("Name is required.")
+    if len(name) > DISPLAY_NAME_MAX_LENGTH:
+        raise ValueError(f"Name must be at most {DISPLAY_NAME_MAX_LENGTH} characters.")
+    return name
 
 
 # --------------------------------------------------------------------------
 # First run
 # --------------------------------------------------------------------------
 
-def seed_initial_user(config):
+def seed_initial_user(config, engine):
     """Create the first account if the users table is empty.
 
     STUDYPATH_ADMIN_USER / STUDYPATH_ADMIN_PASSWORD win if both are set.
     Otherwise create 'teacher' with a random password written to
     instance/initial_credentials.txt (mode 0600). The password is never logged.
+    With DATABASE_URL (serverless, no writable disk) no file is written: the
+    app starts without an account and logs a warning instead.
     """
-    db_path = config["DATABASE_PATH"]
-    if database.count_users(db_path):
+    if database.count_users(engine):
         return None
 
     username, password = config.get("ADMIN_USER"), config.get("ADMIN_PASSWORD")
@@ -274,13 +328,20 @@ def seed_initial_user(config):
             validate_new_password(password, config["MIN_PASSWORD_LENGTH"])
         except ValueError as error:
             raise RuntimeError(f"STUDYPATH_ADMIN_PASSWORD: {error}") from None
-        if database.create_first_user(db_path, username, hash_password(password), "teacher"):
+        if database.create_first_user(engine, username, hash_password(password), "teacher"):
             logger.info("Created initial teacher account %r from environment variables.", username)
+        return None
+
+    if config.get("DATABASE_URL"):
+        logger.warning(
+            "No accounts exist yet. Set STUDYPATH_ADMIN_USER and STUDYPATH_ADMIN_PASSWORD "
+            "(or run backend/manage.py create-user against this database) to create the first teacher."
+        )
         return None
 
     username = "teacher"
     password = secrets.token_urlsafe(18)
-    if not database.create_first_user(db_path, username, hash_password(password), "teacher"):
+    if not database.create_first_user(engine, username, hash_password(password), "teacher"):
         return None
     credentials_path = Path(config["INSTANCE_DIR"]) / "initial_credentials.txt"
     write_private_file(

@@ -93,10 +93,17 @@ def default_config():
         "TRUSTED_HOSTS": _env_list("STUDYPATH_TRUSTED_HOSTS") or None,
         # frontend/dev/ holds developer test pages; only served when enabled.
         "SERVE_DEV_PAGES": _env_flag("STUDYPATH_DEV_PAGES"),
-        # Paths
+        # Paths. DATABASE_URL (PostgreSQL, e.g. Neon) wins over the SQLite file;
+        # with it set the app needs no writable disk (see factory.create_app).
+        "DATABASE_URL": os.environ.get("DATABASE_URL") or None,
         "DATABASE_PATH": _project_path(database_path),
         "INSTANCE_DIR": _project_path(os.environ.get("STUDYPATH_INSTANCE_DIR") or "instance"),
         "FRONTEND_DIR": str(FRONTEND_DIR),
+        # VTU catalogue (subjects.csv, branches.csv) and journey templates.
+        "CATALOGUE_DIR": _project_path(os.environ.get("STUDYPATH_CATALOGUE_DIR") or "data/vtu"),
+        "JOURNEY_TEMPLATES_PATH": _project_path(
+            os.environ.get("STUDYPATH_JOURNEY_TEMPLATES") or "data/journey_templates.json"
+        ),
         "MODEL_PATH": str(ML_DIR / "model_package.pkl"),
         "MODEL_MANIFEST_PATH": str(ML_DIR / "model_manifest.json"),
         "METRICS_PATH": str(ML_DIR / "model_metrics.json"),
@@ -116,13 +123,18 @@ def default_config():
         "LOGIN_LOCK_SECONDS": _env_int("STUDYPATH_LOGIN_LOCK_SECONDS", 15 * 60),
         "LOGIN_IP_MAX_FAILURES": _env_int("STUDYPATH_LOGIN_IP_MAX_FAILURES", 20),
         "LOGIN_IP_WINDOW_SECONDS": 15 * 60,
-        # Request size limits
-        "MAX_CONTENT_LENGTH": 5 * 1024 * 1024,
+        # Request size limits. Vercel refuses request bodies over 4.5 MB, so
+        # the whole request stays below that; one stored file is at most 4 MiB.
+        "MAX_CONTENT_LENGTH": 4_500_000,
+        "FILE_MAX_BYTES": 4 * 1024 * 1024,
         "MAX_JSON_BYTES": 16 * 1024,
         "BATCH_MAX_ROWS": 20000,
         "BATCH_MAX_COLUMNS": 50,
         "BATCH_MAX_UNZIPPED_BYTES": 25 * 1024 * 1024,
         "HISTORY_MAX_LIMIT": 100,
+        # Classrooms
+        "MARKS_MAX_ROWS": 20000,
+        "ROSTER_MAX_STUDENTS": 2000,
         # Predictions kept in the history table; older ones are deleted.
         "HISTORY_MAX_ROWS": _env_int("STUDYPATH_HISTORY_MAX_ROWS", 5000),
         # Rate limits (flask-limiter syntax). RATELIMIT_ENABLED is read by flask-limiter.
@@ -133,8 +145,15 @@ def default_config():
         "RATE_LIMIT_STATIC": "3000 per minute",
         "RATE_LIMIT_PREDICT": "30 per minute",
         "RATE_LIMIT_SIMULATE": "15 per minute",
-        "RATE_LIMIT_LOGIN": "5 per minute",
+        "RATE_LIMIT_LOGIN": os.environ.get("STUDYPATH_RATE_LIMIT_LOGIN") or "5 per minute",
+        # Joining a classroom (and changing a password) is limited like a login.
+        "RATE_LIMIT_JOIN": os.environ.get("STUDYPATH_RATE_LIMIT_JOIN")
+        or os.environ.get("STUDYPATH_RATE_LIMIT_LOGIN") or "5 per minute",
         "RATE_LIMIT_BATCH": "6 per minute",
+        "RATE_LIMIT_IMPORT": "10 per minute",
+        "RATE_LIMIT_UPLOAD": "20 per minute",
+        "RATE_LIMIT_CLASSROOM_READ": "300 per minute",
+        "RATE_LIMIT_CLASSROOM_WRITE": "60 per minute",
         # Browser cache lifetime (seconds) for fonts and vendored libraries.
         # Our own pages, scripts, styles and data are always revalidated.
         "STATIC_MAX_AGE": 86400,

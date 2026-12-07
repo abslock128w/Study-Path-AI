@@ -57,7 +57,7 @@ def test_csv_happy_path_with_invalid_row(teacher_client, app):
         }
     assert body["model_name"] == "Test Logistic Regression"
     # batch results are not written to history
-    assert database.list_predictions(app.config["DATABASE_PATH"])[1] == 0
+    assert database.list_predictions(app.extensions["db"])[1] == 0
 
 
 def test_formula_injection_and_control_characters_neutralised(teacher_client):

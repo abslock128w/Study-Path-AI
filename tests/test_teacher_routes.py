@@ -11,7 +11,7 @@ REASONS = [{"reason": "Attendance is low | very low"}, {"reason": "Second reason
 def add_predictions(app, count, prediction="Good"):
     for index in range(count):
         database.save_prediction(
-            app.config["DATABASE_PATH"], VALID_STUDENT, prediction, REASONS,
+            app.extensions["db"], VALID_STUDENT, prediction, REASONS,
             ["Step one", f"Step {index}"], risk_level="On Track", confidence=60.0 + index % 10,
             model_name="Test", class_probabilities={"Low": 0.1, "Average": 0.2, "Good": 0.6, "Excellent": 0.1},
         )
