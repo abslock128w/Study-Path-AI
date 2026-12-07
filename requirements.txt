@@ -1,12 +1,28 @@
-pandas
-openpyxl
-numpy
-scikit-learn
-xgboost
-joblib
-flask
-flask-cors
-shap
-matplotlib
-seaborn
-mysql-connector-python
+# Direct dependencies, pinned to the versions installed in .venv.
+# Install: uv pip install --python .venv/bin/python -r requirements.txt
+
+# Web backend
+flask==3.1.3
+werkzeug==3.1.9
+flask-limiter==4.1.1
+
+# Data + model serving
+pandas==3.1.2
+numpy==2.5.5
+openpyxl==3.1.5
+scikit-learn==1.9.1
+joblib==1.6.0
+
+# Training-and-figures dependencies (ml/ scripts only). The deployed model is a
+# small scikit-learn logistic regression, so the web app does not import
+# catboost, xgboost, shap, matplotlib or seaborn at runtime. LightGBM is
+# intentionally not used.
+scipy==1.18.1
+catboost==1.2.10
+xgboost==3.4.1
+shap==0.54.1
+matplotlib==3.11.2
+seaborn==0.13.2
+
+# Tests
+pytest==9.2.0

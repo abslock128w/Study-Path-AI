@@ -1067,6 +1067,44 @@ main,
   font-size: 0.98rem;
 }
 
+.advisories {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.advisories:empty {
+  display: none;
+}
+
+.advisories li {
+  --c: var(--muted);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--c) 40%, transparent);
+  background: color-mix(in srgb, var(--c) 9%, transparent);
+  font-size: 0.92rem;
+  color: var(--text);
+}
+
+.advisories li span {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--c);
+}
+
+.advisories li[data-severity="critical"] { --c: var(--low); }
+.advisories li[data-severity="warning"] { --c: var(--average); }
+.advisories li[data-severity="info"] { --c: var(--accent); }
+
 /* Why */
 
 .why__legend {
@@ -1449,6 +1487,29 @@ main,
   border-radius: 99px;
   background: var(--line);
   overflow: hidden;
+}
+
+.bar {
+  position: relative;
+}
+
+/* A tick showing the best score any model could reach on this data. */
+.compare__list .bar::after {
+  content: "";
+  position: absolute;
+  left: var(--ceiling, -10%);
+  top: -3px;
+  bottom: -3px;
+  width: 1px;
+  background: var(--average);
+}
+
+.compare__list .bar {
+  overflow: visible;
+}
+
+.compare__list .bar b {
+  border-radius: 99px;
 }
 
 .bar b {

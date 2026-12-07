@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>Cohort field · dev harness</title>
+</head>
+<body style="margin:0;background:#07080a;color:#cfd6e4;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;overflow:hidden">
+  <canvas id="field" aria-hidden="true" style="position:fixed;left:0;top:0;width:100vw;height:100vh;display:block"></canvas>
+  <div id="anchors" style="position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;overflow:hidden"></div>
+
+  <div id="panel" style="position:fixed;top:12px;right:12px;width:272px;max-height:calc(100vh - 24px);overflow:auto;padding:12px 12px 10px;background:rgba(10,12,16,.84);border:1px solid rgba(255,255,255,.09);border-radius:10px;z-index:2;box-sizing:border-box">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px">
+      <strong style="letter-spacing:.04em">cohort-field</strong>
+      <span id="fps" style="color:#c8ff4d">-- fps</span>
+    </div>
+    <div id="dbg" style="color:#7d8798;margin-bottom:10px;white-space:pre-wrap;font-size:11px"></div>
+
+    <div style="margin-bottom:4px;color:#7d8798">formation</div>
+    <div id="formations" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px"></div>
+
+    <label style="display:block;margin-bottom:8px">progress <span id="progressVal">0.000</span>
+      <input id="progress" type="range" min="0" max="4" step="0.001" value="0" style="width:100%">
+    </label>
+    <label style="display:block;margin-bottom:8px">colorMix <span id="colorMixVal">1.00</span>
+      <input id="colorMix" type="range" min="0" max="1" step="0.01" value="1" style="width:100%">
+    </label>
+    <label style="display:block;margin-bottom:8px">intensity <span id="intensityVal">1.00</span>
+      <input id="intensity" type="range" min="0" max="1" step="0.01" value="1" style="width:100%">
+    </label>
+    <label style="display:block;margin-bottom:10px">offset x <span id="offsetVal">0.00</span>
+      <input id="offset" type="range" min="-0.5" max="0.5" step="0.01" value="0" style="width:100%">
+    </label>
+
+    <label style="display:block;margin-bottom:10px">highlight
+      <select id="highlight" style="width:100%;margin-top:3px;background:#12151b;color:#cfd6e4;border:1px solid #2a303a;border-radius:4px;padding:3px">
+        <option value="">none</option>
+        <option value="0">Low</option>
+        <option value="1">Average</option>
+        <option value="2">Good</option>
+        <option value="3">Excellent</option>
+      </select>
+    </label>
+
+    <div style="display:flex;gap:4px;margin-bottom:10px">
+      <button id="focusRandom" type="button" style="flex:1">set focus (random student)</button>
+      <button id="focusClear" type="button">clear</button>
+    </div>
+    <div id="focusInfo" style="color:#7d8798;margin:-4px 0 10px;font-size:11px"></div>
+
+    <label style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input id="reduced" type="checkbox"> reduced motion (re-creates field)</label>
+    <label style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input id="overlay" type="checkbox"> anchors overlay</label>
+    <label style="display:flex;gap:6px;align-items:center;margin-bottom:10px"><input id="text" type="checkbox"> fake hero copy (legibility)</label>
+
+    <div style="display:flex;gap:4px;flex-wrap:wrap">
+      <button id="loseCtx" type="button">lose context</button>
+      <button id="restoreCtx" type="button">restore</button>
+      <button id="toggleRun" type="button">stop</button>
+    </div>
+  </div>
+
+  <div id="copy" style="display:none;position:fixed;left:6vw;top:22vh;width:38vw;pointer-events:none;z-index:1">
+    <div style="font:600 13px/1.2 ui-sans-serif,system-ui,sans-serif;letter-spacing:.2em;color:#8f99aa;margin-bottom:18px">STUDYPATH AI</div>
+    <div style="font:700 clamp(40px,6vw,92px)/.95 ui-sans-serif,system-ui,sans-serif;color:#f3f5f8;letter-spacing:-.02em">Every student is a signal.</div>
+    <p style="font:400 18px/1.5 ui-sans-serif,system-ui,sans-serif;color:#aeb6c4;max-width:30em;margin-top:22px">Ten thousand real records. One model that predicts performance, explains every prediction and maps a personal learning path.</p>
+  </div>
+
+  <script type="module" src="cohort-field-dev.js"></script>
+</body>
+</html>

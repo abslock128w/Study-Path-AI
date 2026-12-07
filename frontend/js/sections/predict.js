@@ -108,7 +108,7 @@ export function initPredict(stage) {
   }
 
   function focusParticle() {
-    stage.field.setFocus({ ...read(), classIndex: lastClassIndex });
+    stage.setFocus({ ...read(), classIndex: lastClassIndex });
   }
 
   function clearErrors() {
@@ -271,6 +271,16 @@ export function initPredict(stage) {
       ? `${adjustments.join(' ')} The model on its own said ${result.model_prediction}${ranked[0] ? ` (${Math.round(ranked[0][1] * 100)}%)` : ''}.`
       : `${result.model_name || 'The model'} is ${Math.round(confidence)}% sure of this outcome.` +
         (runnerUp ? ` Next most likely: ${runnerUp[0]} at ${Math.round(runnerUp[1] * 100)}%.` : '');
+
+    const labels = { critical: 'Act now', warning: 'Watch', info: 'Strength' };
+    $('#advisories').replaceChildren(
+      ...(result.advisories || []).map((item) =>
+        el('li', { data: { severity: item.severity || 'warning' } }, [
+          el('span', { text: labels[item.severity] || 'Note' }),
+          el('p', { text: item.message }),
+        ]),
+      ),
+    );
 
     renderWhy(result);
     renderPlan(result);

@@ -1,0 +1,103 @@
+"""Command-line account management for teachers.
+
+    .venv/bin/python backend/manage.py list-users
+    .venv/bin/python backend/manage.py create-user alice [--role teacher|admin]
+    .venv/bin/python backend/manage.py set-password alice
+    echo 'a-long-password' | .venv/bin/python backend/manage.py set-password alice --password-stdin
+
+Passwords are read with getpass (not echoed) or from stdin, never from the
+command line, because command-line arguments end up in shell history and in
+the process list.
+"""
+
+from pathlib import Path
+import argparse
+import getpass
+import sys
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from backend import auth  # noqa: E402  (also puts src/ on sys.path)
+import database  # noqa: E402
+from backend.config import build_config, load_env_file, load_or_create_secret_key  # noqa: E402
+
+
+def read_password(args, min_length):
+    if args.password_stdin:
+        password = sys.stdin.readline().rstrip("\r\n")
+    else:
+        password = getpass.getpass("New password: ")
+        if getpass.getpass("Repeat password: ") != password:
+            raise SystemExit("Passwords do not match.")
+    try:
+        auth.validate_new_password(password, min_length)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    return password
+
+
+def command_list_users(config, args):
+    users = database.list_users(config["DATABASE_PATH"])
+    if not users:
+        print("No users.")
+    for user in users:
+        print(f"{user['id']:>4}  {user['username']:<24} {user['role']:<8} created {user['created_at']}")
+
+
+def command_create_user(config, args):
+    username = auth.normalise_username(args.username)
+    try:
+        auth.validate_new_username(username)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    if database.get_user_by_username(config["DATABASE_PATH"], username):
+        raise SystemExit(f"User {username!r} already exists.")
+    password = read_password(args, config["MIN_PASSWORD_LENGTH"])
+    database.create_user(config["DATABASE_PATH"], username, auth.hash_password(password), args.role)
+    print(f"Created {args.role} {username!r}.")
+
+
+def command_set_password(config, args):
+    username = auth.normalise_username(args.username)
+    user = database.get_user_by_username(config["DATABASE_PATH"], username)
+    if not user:
+        raise SystemExit(f"User {username!r} does not exist.")
+    password = read_password(args, config["MIN_PASSWORD_LENGTH"])
+    # update_password also logs the user out everywhere.
+    database.update_password(config["DATABASE_PATH"], user["id"], auth.hash_password(password))
+    secret_key = config["SECRET_KEY"] or load_or_create_secret_key(config["INSTANCE_DIR"])
+    database.clear_login_throttle(config["DATABASE_PATH"], auth.username_key(user["username"], secret_key))
+    print(f"Password updated for {user['username']!r}; existing logins were ended and any lockout cleared.")
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description="Manage StudyPath AI teacher accounts.")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    commands.add_parser("list-users", help="List all accounts.").set_defaults(handler=command_list_users)
+
+    create = commands.add_parser("create-user", help="Create an account.")
+    create.add_argument("username")
+    create.add_argument("--role", choices=auth.ROLES, default="teacher")
+    create.add_argument("--password-stdin", action="store_true", help="Read the password from stdin.")
+    create.set_defaults(handler=command_create_user)
+
+    reset = commands.add_parser("set-password", help="Change an account's password.")
+    reset.add_argument("username")
+    reset.add_argument("--password-stdin", action="store_true", help="Read the password from stdin.")
+    reset.set_defaults(handler=command_set_password)
+    return parser
+
+
+def main(argv=None):
+    load_env_file()
+    args = build_parser().parse_args(argv)
+    config = build_config()
+    database.init_db(config["DATABASE_PATH"])
+    args.handler(config, args)
+
+
+if __name__ == "__main__":
+    main()

@@ -120,7 +120,7 @@
           <article class="chapter" data-chapter="2">
             <p class="chapter__no mono">03 / 04 · Signal</p>
             <h2 class="chapter__title display">The model<br>reads all eight<br>at <em class="serif">once.</em></h2>
-            <p class="chapter__text">An ensemble of decision trees weighs every signal together and sorts each student into one of four outcomes, with a confidence it can be held to.</p>
+            <p class="chapter__text">Eleven kinds of model were trained and compared. The one in use weighs every signal together and sorts each student into one of four outcomes, with a confidence it can be held to.</p>
           </article>
           <article class="chapter" data-chapter="3">
             <p class="chapter__no mono">04 / 04 · Scale</p>
@@ -260,6 +260,7 @@
               </div>
             </div>
             <p class="readout__note" id="resultNote">Set the signals and run the model. Nothing is guessed in the browser: every number comes from the trained model on the server.</p>
+            <ul class="advisories" id="advisories" aria-label="Academic advisories"></ul>
           </div>
 
           <div class="why panel">
@@ -333,7 +334,7 @@
 
       <div class="model__grid">
         <article class="panel compare">
-          <header class="panel__head"><p class="mono">Models compared</p><p class="mono dim" id="compareMetric">Held-out F1</p></header>
+          <header class="panel__head"><p class="mono">Models compared</p><p class="mono dim" id="compareMetric">Held-out F1 score</p></header>
           <ul class="compare__list" id="compareList"></ul>
         </article>
 
@@ -355,7 +356,7 @@
 
       <p class="model__caveat" id="modelCaveat" data-reveal>
         <span class="mono">Honest note</span>
-        The training data is synthetic, generated to behave like a real cohort. Treat every prediction as advice for a conversation between a student and a teacher, never as a verdict.
+        <span id="modelCaveatText">The training data is synthetic, generated to behave like a real cohort. Treat every prediction as advice for a conversation between a student and a teacher, never as a verdict.</span>
       </p>
     </section>
 

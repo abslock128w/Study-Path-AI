@@ -1,0 +1,8 @@
+{
+  "model_package.pkl": {
+    "sha256": "f354f201e831553410399f6bb287854230368d9d82cd2170471c6d5a38565c52",
+    "bytes": 4920
+  },
+  "trained_at": "2026-12-07T17:11:05+00:00",
+  "sklearn_version": "1.9.1"
+}

@@ -143,6 +143,14 @@ def normalize_student_record(record):
 
 
 def add_engineered_features(data):
+    """Add four row-wise engineered features.
+
+    Each one is computed from a single student's own inputs only (no
+    statistics from other rows), so they cannot leak information between
+    the training and test sets. A cross-validated ablation in
+    ``ml/train_model.py`` (recorded in ``model_metrics.json`` under
+    ``feature_set_ablation``) checks that they do not hurt.
+    """
     data = data.copy()
     data["assessment_average"] = (
         data["previous_marks"] * 0.35
@@ -160,7 +168,21 @@ def add_engineered_features(data):
 
 
 def build_feature_frame(records):
+    """Validate raw records and return the model's input frame (MODEL_FEATURES).
+
+    This is the single train/serve path: training, the API and the batch
+    export all call it, so there is no train/serve skew.
+    """
     normalized_records = [normalize_student_record(record) for record in records]
-    frame = pd.DataFrame(normalized_records)
-    frame = add_engineered_features(frame)
+    frame = pd.DataFrame(normalized_records, columns=RAW_INPUT_COLUMNS)
+    return features_from_normalized_frame(frame)
+
+
+def features_from_normalized_frame(frame):
+    """Fast path for already-validated inputs (a DataFrame of RAW_INPUT_COLUMNS).
+
+    Skips per-row validation; used by the explainer, which evaluates the model
+    on thousands of synthetic combinations of already-validated values.
+    """
+    frame = add_engineered_features(frame[RAW_INPUT_COLUMNS])
     return frame[MODEL_FEATURES]

@@ -1,25 +1,109 @@
+"""SQLite storage for prediction history and teacher accounts.
+
+Design rules (worth knowing for the viva):
+* Every query uses ``?`` placeholders, never string formatting with user data.
+* The only SQL built with an f-string is the schema-migration helper, and it
+  refuses any table/column that is not in the hard-coded allowlist below.
+* The database path is always passed in by the caller, so tests can use a
+  temporary file and never touch the real ``student_predictions.db``.
+* No IP addresses or other personal data are stored. Passwords are stored only
+  as scrypt hashes, login session ids and attempted usernames only as hashes.
+"""
+
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-import os
+import json
+import re
 import sqlite3
+import time
 
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-DB_PATH = Path(os.environ.get("STUDENT_PREDICTION_DB", BASE_DIR / "student_predictions.db"))
-DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+SCHEMA_VERSION = 2
+PERFORMANCE_CLASSES = ["Low", "Average", "Good", "Excellent"]
+RAW_INPUT_FIELDS = [
+    "attendance",
+    "previous_marks",
+    "study_hours",
+    "assignment_score",
+    "internal_score",
+    "backlogs",
+    "weak_subject",
+    "learning_style",
+]
+
+# Columns added to tables after the first release. ensure_column() only accepts
+# entries from this allowlist, because SQLite cannot use placeholders for
+# identifiers in PRAGMA / ALTER TABLE statements.
+MIGRATION_COLUMNS = {
+    "predictions": {
+        "risk_level": "TEXT",
+        "confidence": "REAL",
+        "model_name": "TEXT",
+        "class_probabilities": "TEXT",
+        "reasons_json": "TEXT",
+        "learning_path_json": "TEXT",
+    },
+}
+_IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]*$")
+
+
+# --------------------------------------------------------------------------
+# Connection helper
+# --------------------------------------------------------------------------
+
+@contextmanager
+def connect(db_path):
+    """Open a connection, commit on success, roll back on error, always close."""
+    connection = sqlite3.connect(str(db_path), timeout=5.0)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA busy_timeout = 5000")
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
 
 
 def existing_columns(cursor, table_name):
+    if table_name not in MIGRATION_COLUMNS or not _IDENTIFIER.match(table_name):
+        raise ValueError(f"Table {table_name!r} is not in the migration allowlist.")
     cursor.execute(f"PRAGMA table_info({table_name})")
     return {row[1] for row in cursor.fetchall()}
 
 
-def ensure_column(cursor, table_name, column_name, column_definition):
+def ensure_column(cursor, table_name, column_name, column_definition=None):
+    """Add a column to an old database file if it is missing.
+
+    Only identifiers from MIGRATION_COLUMNS are accepted, so this f-string SQL
+    can never receive user input.
+    """
+    allowed = MIGRATION_COLUMNS.get(table_name, {})
+    if column_name not in allowed or not _IDENTIFIER.match(column_name):
+        raise ValueError(f"Column {table_name}.{column_name} is not in the migration allowlist.")
+    definition = allowed[column_name]
+    if column_definition is not None and column_definition != definition:
+        raise ValueError(f"Column definition for {table_name}.{column_name} must be {definition!r}.")
     if column_name not in existing_columns(cursor, table_name):
-        cursor.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_definition}")
+        cursor.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {definition}")
 
 
-def init_db():
-    with sqlite3.connect(DB_PATH) as connection:
+# --------------------------------------------------------------------------
+# Schema and migrations
+# --------------------------------------------------------------------------
+
+def init_db(db_path):
+    """Create tables and upgrade older database files in place."""
+    db_path = Path(db_path)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with connect(db_path) as connection:
+        # WAL lets the history page read while a prediction is being written.
+        connection.execute("PRAGMA journal_mode = WAL")
         cursor = connection.cursor()
         cursor.execute(
             """
@@ -43,14 +127,66 @@ def init_db():
             )
             """
         )
+        # Version 1 databases only had the original columns; add the new ones.
+        for column_name in MIGRATION_COLUMNS["predictions"]:
+            ensure_column(cursor, "predictions", column_name)
 
-        ensure_column(cursor, "predictions", "risk_level", "TEXT")
-        ensure_column(cursor, "predictions", "confidence", "REAL")
-        ensure_column(cursor, "predictions", "model_name", "TEXT")
-        connection.commit()
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_predictions_created_at ON predictions(created_at)"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_predictions_prediction ON predictions(prediction)"
+        )
 
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'teacher' CHECK (role IN ('teacher', 'admin')),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        # One row per logged-in browser. Deleting the row ends that login even
+        # if someone kept a copy of the (signed) cookie.
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS auth_sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_hash TEXT NOT NULL UNIQUE,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL
+            )
+            """
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at)"
+        )
+        # Failed-login counters keyed by a keyed hash of the attempted username.
+        # Unknown usernames are tracked exactly like real ones, so lockouts do
+        # not reveal which accounts exist, and the raw text is never stored.
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS login_throttle (
+                username_key TEXT PRIMARY KEY,
+                failed_attempts INTEGER NOT NULL DEFAULT 0,
+                locked_until INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL
+            )
+            """
+        )
+        cursor.execute(f"PRAGMA user_version = {int(SCHEMA_VERSION)}")
+
+
+# --------------------------------------------------------------------------
+# Prediction history
+# --------------------------------------------------------------------------
 
 def save_prediction(
+    db_path,
     student,
     prediction,
     reasons,
@@ -58,28 +194,22 @@ def save_prediction(
     risk_level=None,
     confidence=None,
     model_name=None,
+    class_probabilities=None,
 ):
-    with sqlite3.connect(DB_PATH) as connection:
-        cursor = connection.cursor()
-        cursor.execute(
+    reason_texts = [str(item["reason"]) for item in reasons]
+    path_items = [str(item) for item in learning_path]
+
+    with connect(db_path) as connection:
+        cursor = connection.execute(
             """
             INSERT INTO predictions (
-                attendance,
-                previous_marks,
-                study_hours,
-                assignment_score,
-                internal_score,
-                backlogs,
-                weak_subject,
-                learning_style,
-                prediction,
-                risk_level,
-                confidence,
-                model_name,
-                reasons,
-                learning_path
+                attendance, previous_marks, study_hours, assignment_score,
+                internal_score, backlogs, weak_subject, learning_style,
+                prediction, risk_level, confidence, model_name,
+                reasons, learning_path,
+                reasons_json, learning_path_json, class_probabilities
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 float(student["attendance"]),
@@ -94,25 +224,263 @@ def save_prediction(
                 risk_level,
                 confidence,
                 model_name,
-                " | ".join(item["reason"] for item in reasons),
-                " | ".join(learning_path),
+                # Legacy text columns are kept so older tools can still read them.
+                " | ".join(reason_texts),
+                " | ".join(path_items),
+                json.dumps(reason_texts),
+                json.dumps(path_items),
+                json.dumps(class_probabilities or {}),
             ),
         )
-        connection.commit()
         return cursor.lastrowid
 
 
-def get_recent_predictions(limit=10):
-    with sqlite3.connect(DB_PATH) as connection:
-        connection.row_factory = sqlite3.Row
-        cursor = connection.cursor()
-        cursor.execute(
+def _sqlite_time_to_iso(value):
+    """SQLite CURRENT_TIMESTAMP is UTC 'YYYY-MM-DD HH:MM:SS'; return ISO 8601."""
+    if not value:
+        return None
+    text = str(value).strip().replace(" ", "T")
+    if not text.endswith("Z") and "+" not in text[10:]:
+        text += "Z"
+    return text
+
+
+def _json_list_or_split(json_text, legacy_text):
+    if json_text:
+        try:
+            value = json.loads(json_text)
+            if isinstance(value, list):
+                return [str(item) for item in value]
+        except ValueError:
+            pass
+    if not legacy_text:
+        return []
+    return [part for part in str(legacy_text).split(" | ") if part]
+
+
+def _history_row(row):
+    item = {"id": row["id"], "created_at": _sqlite_time_to_iso(row["created_at"])}
+    for field in RAW_INPUT_FIELDS:
+        item[field] = row[field]
+    item.update({
+        "prediction": row["prediction"],
+        "risk_level": row["risk_level"],
+        "confidence": row["confidence"],
+        "model_name": row["model_name"],
+        "reasons": _json_list_or_split(row["reasons_json"], row["reasons"]),
+        "learning_path": _json_list_or_split(row["learning_path_json"], row["learning_path"]),
+    })
+    return item
+
+
+def list_predictions(db_path, limit=25, offset=0):
+    """Return (items, total) for one page of history, newest first."""
+    with connect(db_path) as connection:
+        total = connection.execute("SELECT COUNT(*) FROM predictions").fetchone()[0]
+        rows = connection.execute(
             """
-            SELECT *
+            SELECT id, created_at, attendance, previous_marks, study_hours,
+                   assignment_score, internal_score, backlogs, weak_subject,
+                   learning_style, prediction, risk_level, confidence, model_name,
+                   reasons, learning_path, reasons_json, learning_path_json
             FROM predictions
-            ORDER BY created_at DESC
-            LIMIT ?
+            ORDER BY id DESC
+            LIMIT ? OFFSET ?
             """,
-            (limit,),
+            (int(limit), int(offset)),
+        ).fetchall()
+    return [_history_row(row) for row in rows], int(total)
+
+
+def prediction_stats(db_path, days=14, today=None):
+    """Totals per class, average confidence and a per-day count series."""
+    today = today or datetime.now(timezone.utc).date()
+    first_day = today - timedelta(days=days - 1)
+
+    with connect(db_path) as connection:
+        total = connection.execute("SELECT COUNT(*) FROM predictions").fetchone()[0]
+        class_rows = connection.execute(
+            "SELECT prediction, COUNT(*) AS n FROM predictions GROUP BY prediction"
+        ).fetchall()
+        average = connection.execute(
+            "SELECT AVG(confidence) FROM predictions WHERE confidence IS NOT NULL"
+        ).fetchone()[0]
+        daily_rows = connection.execute(
+            """
+            SELECT date(created_at) AS day, COUNT(*) AS n
+            FROM predictions
+            WHERE created_at >= ?
+            GROUP BY day
+            """,
+            (first_day.isoformat() + " 00:00:00",),
+        ).fetchall()
+
+    by_class = {label: 0 for label in PERFORMANCE_CLASSES}
+    for row in class_rows:
+        if row["prediction"] in by_class:
+            by_class[row["prediction"]] = int(row["n"])
+
+    counts_by_day = {row["day"]: int(row["n"]) for row in daily_rows}
+    daily = []
+    for offset in range(days):
+        day = (first_day + timedelta(days=offset)).isoformat()
+        daily.append({"date": day, "count": counts_by_day.get(day, 0)})
+
+    return {
+        "total_predictions": int(total),
+        "by_class": by_class,
+        "average_confidence": round(float(average), 2) if average is not None else None,
+        "daily": daily,
+    }
+
+
+# --------------------------------------------------------------------------
+# Users
+# --------------------------------------------------------------------------
+
+def count_users(db_path):
+    with connect(db_path) as connection:
+        return int(connection.execute("SELECT COUNT(*) FROM users").fetchone()[0])
+
+
+def create_user(db_path, username, password_hash, role="teacher"):
+    with connect(db_path) as connection:
+        cursor = connection.execute(
+            "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
+            (username, password_hash, role),
         )
-        return [dict(row) for row in cursor.fetchall()]
+        return cursor.lastrowid
+
+
+def create_first_user(db_path, username, password_hash, role="teacher"):
+    """Create a user only if the table is empty (safe if two processes start)."""
+    with connect(db_path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        existing = connection.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        if existing:
+            return False
+        connection.execute(
+            "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
+            (username, password_hash, role),
+        )
+        return True
+
+
+def get_user_by_username(db_path, username):
+    with connect(db_path) as connection:
+        row = connection.execute(
+            "SELECT id, username, password_hash, role, created_at FROM users WHERE username = ?",
+            (username,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def list_users(db_path):
+    with connect(db_path) as connection:
+        rows = connection.execute(
+            "SELECT id, username, role, created_at FROM users ORDER BY id"
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def update_password(db_path, user_id, password_hash):
+    """Change a password and end every existing login of that user."""
+    with connect(db_path) as connection:
+        connection.execute(
+            "UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id)
+        )
+        connection.execute("DELETE FROM auth_sessions WHERE user_id = ?", (user_id,))
+
+
+# --------------------------------------------------------------------------
+# Login sessions
+# --------------------------------------------------------------------------
+
+def create_auth_session(db_path, session_hash, user_id, lifetime_seconds, now=None):
+    now = int(now if now is not None else time.time())
+    with connect(db_path) as connection:
+        connection.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (now,))
+        connection.execute(
+            """
+            INSERT INTO auth_sessions (session_hash, user_id, created_at, expires_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (session_hash, user_id, now, now + int(lifetime_seconds)),
+        )
+
+
+def get_session_user(db_path, session_hash, now=None):
+    now = int(now if now is not None else time.time())
+    with connect(db_path) as connection:
+        row = connection.execute(
+            """
+            SELECT users.id, users.username, users.role
+            FROM auth_sessions
+            JOIN users ON users.id = auth_sessions.user_id
+            WHERE auth_sessions.session_hash = ? AND auth_sessions.expires_at > ?
+            """,
+            (session_hash, now),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def delete_auth_session(db_path, session_hash):
+    with connect(db_path) as connection:
+        connection.execute("DELETE FROM auth_sessions WHERE session_hash = ?", (session_hash,))
+
+
+# --------------------------------------------------------------------------
+# Failed-login throttle
+# --------------------------------------------------------------------------
+
+def get_login_throttle(db_path, username_key):
+    with connect(db_path) as connection:
+        row = connection.execute(
+            "SELECT failed_attempts, locked_until FROM login_throttle WHERE username_key = ?",
+            (username_key,),
+        ).fetchone()
+    if not row:
+        return {"failed_attempts": 0, "locked_until": 0}
+    return {"failed_attempts": int(row["failed_attempts"]), "locked_until": int(row["locked_until"])}
+
+
+def record_login_failure(db_path, username_key, max_failures, lock_seconds, now=None):
+    """Count a failure; lock the name once max_failures is reached.
+
+    Returns the new locked_until (0 when not locked). Each further failure after
+    the threshold doubles the lock time (capped at 16x), i.e. a backoff.
+    """
+    now = int(now if now is not None else time.time())
+    with connect(db_path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        # Housekeeping: forget stale, unlocked counters after a day.
+        connection.execute(
+            "DELETE FROM login_throttle WHERE updated_at < ? AND locked_until < ?",
+            (now - 86400, now),
+        )
+        row = connection.execute(
+            "SELECT failed_attempts FROM login_throttle WHERE username_key = ?",
+            (username_key,),
+        ).fetchone()
+        failures = (int(row["failed_attempts"]) if row else 0) + 1
+        locked_until = 0
+        if failures >= max_failures:
+            multiplier = 2 ** min(failures - max_failures, 4)
+            locked_until = now + int(lock_seconds) * multiplier
+        connection.execute(
+            """
+            INSERT INTO login_throttle (username_key, failed_attempts, locked_until, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(username_key) DO UPDATE SET
+                failed_attempts = excluded.failed_attempts,
+                locked_until = excluded.locked_until,
+                updated_at = excluded.updated_at
+            """,
+            (username_key, failures, locked_until, now),
+        )
+    return locked_until
+
+
+def clear_login_throttle(db_path, username_key):
+    with connect(db_path) as connection:
+        connection.execute("DELETE FROM login_throttle WHERE username_key = ?", (username_key,))

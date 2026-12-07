@@ -77,6 +77,7 @@ export async function initStage() {
     formation: 0, // current formation index as a float
     listeners: new Set(),
     tracks: {},
+    focusStudent: null, // the student from the instrument, marked inside the cohort
   };
 
   const story = $('#story');
@@ -108,10 +109,13 @@ export async function initStage() {
       oy: [[0, oy], [pTop - vh, oy], [pTop - vh * 0.25, 0]],
       // Dim every class except "Low" at the very end of the story.
       lowOnly: [[s(0.9), 0], [s(0.93), 1], [pTop - vh * 0.9, 1], [pTop - vh * 0.7, 0]],
+      // "Your student" is only marked while the instrument is on screen.
+      focus: [[pTop - vh * 0.6, 0], [pTop - vh * 0.5, 1], [simTop - vh * 0.5, 1], [simTop - vh * 0.4, 0]],
     };
   }
 
   let highlighted = null;
+  let focused = null;
   function update() {
     const y = window.scrollY;
     const t = stage.tracks;
@@ -125,6 +129,11 @@ export async function initStage() {
     if (wantLow !== highlighted) {
       highlighted = wantLow;
       field.setHighlight(wantLow);
+    }
+    const wantFocus = sample(t.focus, y) > 0.5 ? stage.focusStudent : null;
+    if (wantFocus !== focused) {
+      focused = wantFocus;
+      field.setFocus(wantFocus);
     }
     for (const listener of stage.listeners) listener(stage, y);
   }
@@ -147,6 +156,10 @@ export async function initStage() {
   }
 
   stage.onFrame = (listener) => stage.listeners.add(listener);
+  /** Mark one student in the cohort. A new object each call, so update() notices the change. */
+  stage.setFocus = (student) => {
+    stage.focusStudent = student ? { ...student } : null;
+  };
   stage.reveal = () => {
     if (reducedMotion) return;
     gsap.to(stage, { intro: 1, duration: 2.6, ease: 'power2.out' });

@@ -17,10 +17,15 @@
     "Excellent"
   ],
   "class_counts": {
-    "Low": 2456,
-    "Average": 4730,
-    "Good": 2250,
-    "Excellent": 564
+    "Low": 3914,
+    "Average": 3273,
+    "Good": 2355,
+    "Excellent": 458
   },
-  "model_name": "Soft Voting Ensemble"
+  "model_name": "Logistic Regression",
+  "model_version": "3.0",
+  "model_trained_at": "2026-12-07T17:11:05+00:00",
+  "skipped_rows": 0,
+  "source_file": "project_batch_students_10000.csv",
+  "note": "Predictions of the deployed model (no backend guardrails applied). The source file is a synthetic demo grid with independent, uniformly drawn inputs."
 }

@@ -64,6 +64,16 @@ export function initModel(info) {
   // ---- model comparison --------------------------------------------------
   const ranked = Object.entries(results).sort((a, b) => b[1].f1_score - a[1].f1_score);
   const floor = Math.max(0, Math.min(...ranked.map(([, r]) => r.f1_score)) - 12);
+  const scale = (value) => `${((value - floor) / (100 - floor)) * 100}%`;
+  const ceiling = metrics.noise_ceiling && Number(metrics.noise_ceiling.population_bayes_accuracy);
+  if (ceiling) {
+    $('#compareMetric').textContent = `Held-out F1 · tick = ${ceiling.toFixed(1)}% ceiling`;
+    const expected = Number(metrics.noise_ceiling.deployed_model_expected_accuracy_on_test_rows);
+    $('#modelCaveatText').textContent =
+      `The training data is synthetic and its labels carry built-in noise, so no model can average above about ${ceiling.toFixed(0)}% on it. ` +
+      (expected ? `The model in use is expected to be right ${expected.toFixed(0)}% of the time, which is close to that limit. ` : '') +
+      'Treat every prediction as advice for a conversation between a student and a teacher, never as a verdict.';
+  }
   $('#compareList').replaceChildren(
     ...ranked.map(([name, r]) =>
       el('li', { class: name === bestName ? 'is-best' : '' }, [
@@ -72,7 +82,7 @@ export function initModel(info) {
           `${r.f1_score.toFixed(1)}%`,
           r.cv_f1_score !== undefined ? el('small', { text: `CV ${r.cv_f1_score.toFixed(1)}` }) : null,
         ]),
-        el('span', { class: 'bar' }, [el('b', { vars: { '--w': `${((r.f1_score - floor) / (100 - floor)) * 100}%` } })]),
+        el('span', { class: 'bar', vars: ceiling ? { '--ceiling': scale(ceiling) } : {} }, [el('b', { vars: { '--w': scale(r.f1_score) } })]),
       ]),
     ),
   );

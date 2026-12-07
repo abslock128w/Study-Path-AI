@@ -16,3 +16,5 @@ instance/
 .env.*
 !.env.example
 .claude/
+*.db-wal
+*.db-shm

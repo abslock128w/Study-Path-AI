@@ -44,7 +44,9 @@ def main():
             continue
 
     frame = build_feature_frame(students)
-    encoded = bundle["model"].predict(frame)
+    # argmax of predict_proba == predict for every sklearn classifier, and also
+    # works for libraries whose predict() returns a 2-D column.
+    encoded = bundle["model"].predict_proba(frame).argmax(axis=1)
     labels = bundle["performance_encoder"].inverse_transform(encoded)
 
     packed = np.zeros((len(students), len(FIELDS)), dtype=np.uint8)
@@ -68,6 +70,12 @@ def main():
         "classes": CLASS_ORDER,
         "class_counts": counts,
         "model_name": bundle.get("model_name"),
+        "model_version": bundle.get("version"),
+        "model_trained_at": bundle.get("trained_at"),
+        "skipped_rows": int(len(data) - len(students)),
+        "source_file": DATA_PATH.name,
+        "note": "Predictions of the deployed model (no backend guardrails applied). "
+                "The source file is a synthetic demo grid with independent, uniformly drawn inputs.",
     }
     (OUT_DIR / "cohort.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     print("Exported", meta["count"], "students ->", OUT_DIR / "cohort.bin")
