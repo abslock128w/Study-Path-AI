@@ -1,11 +1,21 @@
 from pathlib import Path
+import os
 import sqlite3
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DB_DIR = Path.home() / "AppData" / "Local" / "StudentPerformancePredictor"
-DB_DIR.mkdir(parents=True, exist_ok=True)
-DB_PATH = DB_DIR / "student_predictions.db"
+DB_PATH = Path(os.environ.get("STUDENT_PREDICTION_DB", BASE_DIR / "student_predictions.db"))
+DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+
+def existing_columns(cursor, table_name):
+    cursor.execute(f"PRAGMA table_info({table_name})")
+    return {row[1] for row in cursor.fetchall()}
+
+
+def ensure_column(cursor, table_name, column_name, column_definition):
+    if column_name not in existing_columns(cursor, table_name):
+        cursor.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_definition}")
 
 
 def init_db():
@@ -24,16 +34,31 @@ def init_db():
                 weak_subject TEXT NOT NULL,
                 learning_style TEXT NOT NULL,
                 prediction TEXT NOT NULL,
+                risk_level TEXT,
+                confidence REAL,
+                model_name TEXT,
                 reasons TEXT NOT NULL,
                 learning_path TEXT NOT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
             """
         )
+
+        ensure_column(cursor, "predictions", "risk_level", "TEXT")
+        ensure_column(cursor, "predictions", "confidence", "REAL")
+        ensure_column(cursor, "predictions", "model_name", "TEXT")
         connection.commit()
 
 
-def save_prediction(student, prediction, reasons, learning_path):
+def save_prediction(
+    student,
+    prediction,
+    reasons,
+    learning_path,
+    risk_level=None,
+    confidence=None,
+    model_name=None,
+):
     with sqlite3.connect(DB_PATH) as connection:
         cursor = connection.cursor()
         cursor.execute(
@@ -48,10 +73,13 @@ def save_prediction(student, prediction, reasons, learning_path):
                 weak_subject,
                 learning_style,
                 prediction,
+                risk_level,
+                confidence,
+                model_name,
                 reasons,
                 learning_path
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 float(student["attendance"]),
@@ -63,6 +91,9 @@ def save_prediction(student, prediction, reasons, learning_path):
                 student["weak_subject"],
                 student["learning_style"],
                 prediction,
+                risk_level,
+                confidence,
+                model_name,
                 " | ".join(item["reason"] for item in reasons),
                 " | ".join(learning_path),
             ),

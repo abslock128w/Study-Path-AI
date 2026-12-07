@@ -5,16 +5,17 @@ This project predicts student performance using academic and engagement features
 ## Features
 
 - Predicts performance category: Low, Average, Good, Excellent
-- Compares Random Forest and XGBoost
+- Compares Random Forest, Extra Trees, Histogram Gradient Boosting, and a soft-voting ensemble
 - Uses explainability-style reason generation for every student
 - Recommends personalized study actions based on weak subject, risk level, and learning style
 - Provides a Flask API connected to an HTML/CSS/JavaScript frontend
+- Returns prediction confidence, class probabilities, risk level, and validation errors
 - Stores prediction history in a local database
 
 ## Tech Stack
 
 - Python, Pandas, NumPy
-- Scikit-learn, XGBoost
+- Scikit-learn, optional XGBoost
 - Flask, Flask-CORS
 - HTML, CSS, JavaScript
 - SHAP-ready explainability layer
@@ -37,28 +38,29 @@ This project predicts student performance using academic and engagement features
 Install dependencies:
 
 ```bash
-pip install -r requirements.txt
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
 ```
 
 Train model:
 
 ```bash
-cd ml
-python train_model.py
+.venv/bin/python ml/train_model.py
 ```
 
 Run backend:
 
 ```bash
-cd backend
-python app.py
+.venv/bin/python backend/app.py
 ```
 
-Open frontend with VS Code Live Server:
+Open the connected frontend:
 
 ```text
-frontend/index.html
+http://127.0.0.1:5000/
 ```
+
+You can still open `frontend/index.html` directly, but the connected Flask URL is recommended because it serves the frontend and backend from one running app.
 
 Generate EDA and SHAP figures:
 
@@ -73,6 +75,13 @@ View recent prediction history:
 
 ```text
 http://127.0.0.1:5000/history
+```
+
+View model health and metrics:
+
+```text
+http://127.0.0.1:5000/health
+http://127.0.0.1:5000/model-info
 ```
 
 ## Resume Summary

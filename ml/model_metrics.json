@@ -1,55 +1,31 @@
 {
-  "best_model": "Random Forest",
+  "version": "2.0",
+  "best_model": "Soft Voting Ensemble",
+  "selection_metric": "cv_f1_score",
   "results": {
     "Random Forest": {
-      "accuracy": 86.4,
-      "f1_score": 86.49,
+      "accuracy": 88.0,
+      "f1_score": 88.15,
+      "cv_accuracy": 93.07,
+      "cv_accuracy_std": 3.99,
+      "cv_f1_score": 93.05,
+      "cv_f1_score_std": 4.02,
       "confusion_matrix": [
         [
-          24,
+          26,
           0,
+          0,
+          2
+        ],
+        [
+          0,
+          30,
+          4,
+          0
+        ],
+        [
+          4,
           1,
-          3
-        ],
-        [
-          0,
-          30,
-          4,
-          0
-        ],
-        [
-          4,
-          2,
-          31,
-          0
-        ],
-        [
-          3,
-          0,
-          0,
-          23
-        ]
-      ]
-    },
-    "XGBoost": {
-      "accuracy": 85.6,
-      "f1_score": 85.7,
-      "confusion_matrix": [
-        [
-          23,
-          0,
-          2,
-          3
-        ],
-        [
-          0,
-          30,
-          4,
-          0
-        ],
-        [
-          3,
-          2,
           32,
           0
         ],
@@ -59,7 +35,265 @@
           0,
           22
         ]
-      ]
+      ],
+      "classification_report": {
+        "Average": {
+          "precision": 0.7647058823529411,
+          "recall": 0.9285714285714286,
+          "f1-score": 0.8387096774193549,
+          "support": 28.0
+        },
+        "Excellent": {
+          "precision": 0.967741935483871,
+          "recall": 0.8823529411764706,
+          "f1-score": 0.9230769230769231,
+          "support": 34.0
+        },
+        "Good": {
+          "precision": 0.8888888888888888,
+          "recall": 0.8648648648648649,
+          "f1-score": 0.8767123287671232,
+          "support": 37.0
+        },
+        "Low": {
+          "precision": 0.9166666666666666,
+          "recall": 0.8461538461538461,
+          "f1-score": 0.88,
+          "support": 26.0
+        },
+        "accuracy": 0.88,
+        "macro avg": {
+          "precision": 0.8845008433480919,
+          "recall": 0.8804857701916525,
+          "f1-score": 0.8796247323158503,
+          "support": 125.0
+        },
+        "weighted avg": {
+          "precision": 0.8882977018764494,
+          "recall": 0.88,
+          "f1-score": 0.881494740133927,
+          "support": 125.0
+        }
+      }
+    },
+    "Extra Trees": {
+      "accuracy": 88.8,
+      "f1_score": 88.9,
+      "cv_accuracy": 93.33,
+      "cv_accuracy_std": 3.16,
+      "cv_f1_score": 93.31,
+      "cv_f1_score_std": 3.18,
+      "confusion_matrix": [
+        [
+          24,
+          0,
+          2,
+          2
+        ],
+        [
+          0,
+          31,
+          3,
+          0
+        ],
+        [
+          3,
+          1,
+          33,
+          0
+        ],
+        [
+          3,
+          0,
+          0,
+          23
+        ]
+      ],
+      "classification_report": {
+        "Average": {
+          "precision": 0.8,
+          "recall": 0.8571428571428571,
+          "f1-score": 0.8275862068965517,
+          "support": 28.0
+        },
+        "Excellent": {
+          "precision": 0.96875,
+          "recall": 0.9117647058823529,
+          "f1-score": 0.9393939393939394,
+          "support": 34.0
+        },
+        "Good": {
+          "precision": 0.868421052631579,
+          "recall": 0.8918918918918919,
+          "f1-score": 0.88,
+          "support": 37.0
+        },
+        "Low": {
+          "precision": 0.92,
+          "recall": 0.8846153846153846,
+          "f1-score": 0.9019607843137255,
+          "support": 26.0
+        },
+        "accuracy": 0.888,
+        "macro avg": {
+          "precision": 0.8892927631578947,
+          "recall": 0.8863537098831217,
+          "f1-score": 0.8872352326510541,
+          "support": 125.0
+        },
+        "weighted avg": {
+          "precision": 0.8911126315789475,
+          "recall": 0.888,
+          "f1-score": 0.8889823049972341,
+          "support": 125.0
+        }
+      }
+    },
+    "Histogram Gradient Boosting": {
+      "accuracy": 88.8,
+      "f1_score": 88.96,
+      "cv_accuracy": 92.27,
+      "cv_accuracy_std": 3.71,
+      "cv_f1_score": 92.25,
+      "cv_f1_score_std": 3.74,
+      "confusion_matrix": [
+        [
+          25,
+          0,
+          1,
+          2
+        ],
+        [
+          0,
+          32,
+          2,
+          0
+        ],
+        [
+          4,
+          1,
+          32,
+          0
+        ],
+        [
+          4,
+          0,
+          0,
+          22
+        ]
+      ],
+      "classification_report": {
+        "Average": {
+          "precision": 0.7575757575757576,
+          "recall": 0.8928571428571429,
+          "f1-score": 0.819672131147541,
+          "support": 28.0
+        },
+        "Excellent": {
+          "precision": 0.9696969696969697,
+          "recall": 0.9411764705882353,
+          "f1-score": 0.9552238805970149,
+          "support": 34.0
+        },
+        "Good": {
+          "precision": 0.9142857142857143,
+          "recall": 0.8648648648648649,
+          "f1-score": 0.8888888888888888,
+          "support": 37.0
+        },
+        "Low": {
+          "precision": 0.9166666666666666,
+          "recall": 0.8461538461538461,
+          "f1-score": 0.88,
+          "support": 26.0
+        },
+        "accuracy": 0.888,
+        "macro avg": {
+          "precision": 0.889556277056277,
+          "recall": 0.8862630811160224,
+          "f1-score": 0.8859462251583612,
+          "support": 125.0
+        },
+        "weighted avg": {
+          "precision": 0.8947497835497835,
+          "recall": 0.888,
+          "f1-score": 0.8895785640105482,
+          "support": 125.0
+        }
+      }
+    },
+    "Soft Voting Ensemble": {
+      "accuracy": 89.6,
+      "f1_score": 89.7,
+      "cv_accuracy": 93.6,
+      "cv_accuracy_std": 3.31,
+      "cv_f1_score": 93.59,
+      "cv_f1_score_std": 3.33,
+      "confusion_matrix": [
+        [
+          25,
+          0,
+          1,
+          2
+        ],
+        [
+          0,
+          31,
+          3,
+          0
+        ],
+        [
+          3,
+          1,
+          33,
+          0
+        ],
+        [
+          3,
+          0,
+          0,
+          23
+        ]
+      ],
+      "classification_report": {
+        "Average": {
+          "precision": 0.8064516129032258,
+          "recall": 0.8928571428571429,
+          "f1-score": 0.847457627118644,
+          "support": 28.0
+        },
+        "Excellent": {
+          "precision": 0.96875,
+          "recall": 0.9117647058823529,
+          "f1-score": 0.9393939393939394,
+          "support": 34.0
+        },
+        "Good": {
+          "precision": 0.8918918918918919,
+          "recall": 0.8918918918918919,
+          "f1-score": 0.8918918918918919,
+          "support": 37.0
+        },
+        "Low": {
+          "precision": 0.92,
+          "recall": 0.8846153846153846,
+          "f1-score": 0.9019607843137255,
+          "support": 26.0
+        },
+        "accuracy": 0.896,
+        "macro avg": {
+          "precision": 0.8967733761987794,
+          "recall": 0.8952822813116931,
+          "f1-score": 0.8951760606795501,
+          "support": 125.0
+        },
+        "weighted avg": {
+          "precision": 0.8995051612903225,
+          "recall": 0.896,
+          "f1-score": 0.8969535031269827,
+          "support": 125.0
+        }
+      }
     }
   },
   "classes": [
@@ -75,7 +309,29 @@
     "assignment_score",
     "internal_score",
     "backlogs",
+    "assessment_average",
+    "engagement_score",
+    "study_attendance_balance",
+    "backlog_pressure",
     "weak_subject",
     "learning_style"
-  ]
+  ],
+  "numeric_features": [
+    "attendance",
+    "previous_marks",
+    "study_hours",
+    "assignment_score",
+    "internal_score",
+    "backlogs",
+    "assessment_average",
+    "engagement_score",
+    "study_attendance_balance",
+    "backlog_pressure"
+  ],
+  "categorical_features": [
+    "weak_subject",
+    "learning_style"
+  ],
+  "feature_importance": [],
+  "skipped_training_rows": []
 }
