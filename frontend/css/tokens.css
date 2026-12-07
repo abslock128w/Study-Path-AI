@@ -1,0 +1,87 @@
+/* Design tokens: one place for colour, type and spacing.
+   Shared by the public site (index.html) and the teacher console. */
+
+@font-face {
+  font-family: "Archivo";
+  src: url("../assets/fonts/archivo-latin-wdth-normal.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("../assets/fonts/instrument-serif-latin-400-italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("../assets/fonts/instrument-serif-latin-400-normal.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../assets/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Surfaces */
+  --bg: #07080a;
+  --bg-2: #0b0d10;
+  --surface: rgba(16, 18, 23, 0.72);
+  --surface-solid: #101217;
+  --surface-2: #171a21;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.18);
+
+  /* Text */
+  --text: #eef0f4;
+  --muted: #9aa2b1;
+  --dim: #626978;
+
+  /* Brand + the four outcomes (same colours drive the WebGL field) */
+  --accent: #c8ff4d;
+  --accent-ink: #0b1100;
+  --low: #ff5a4f;
+  --average: #ffb238;
+  --good: #35e0d0;
+  --excellent: #c8ff4d;
+  --neutral: #cfd6e4;
+
+  /* Type */
+  --font-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Archivo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Instrument Serif", "Times New Roman", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --fs-mono: clamp(0.66rem, 0.62rem + 0.14vw, 0.76rem);
+  --fs-body: clamp(0.98rem, 0.92rem + 0.3vw, 1.16rem);
+  --fs-lede: clamp(1.1rem, 0.98rem + 0.62vw, 1.6rem);
+  --fs-h3: clamp(1.3rem, 1.1rem + 0.9vw, 2rem);
+  --fs-h2: clamp(2.7rem, 1.2rem + 7.2vw, 8.4rem);
+  --fs-h1: clamp(3.6rem, 0.6rem + 14.4vw, 15.5rem);
+
+  /* Space */
+  --pad: clamp(18px, 4.2vw, 72px);
+  --gap: clamp(14px, 1.6vw, 28px);
+  --radius: 22px;
+  --radius-sm: 12px;
+  --section: clamp(96px, 14vw, 220px);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.76, 0, 0.24, 1);
+  --ease-soft: cubic-bezier(0.33, 1, 0.68, 1);
+
+  --nav-h: 76px;
+}

@@ -1,0 +1,26 @@
+{
+  "count": 10000,
+  "stride": 7,
+  "fields": [
+    "attendance",
+    "previous_marks",
+    "study_hours_x10",
+    "assignment_score",
+    "internal_score",
+    "backlogs",
+    "class_index"
+  ],
+  "classes": [
+    "Low",
+    "Average",
+    "Good",
+    "Excellent"
+  ],
+  "class_counts": {
+    "Low": 2456,
+    "Average": 4730,
+    "Good": 2250,
+    "Excellent": 564
+  },
+  "model_name": "Soft Voting Ensemble"
+}

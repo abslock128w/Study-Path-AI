@@ -1,228 +1,421 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Student Performance Prediction Lab</title>
-  <link rel="stylesheet" href="styles.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>StudyPath AI · Every student is a signal</title>
+  <meta name="description" content="StudyPath AI predicts student performance from eight academic signals, explains every prediction, and maps a personal learning path.">
+  <meta name="theme-color" content="#07080a">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/instrument-serif-latin-400-italic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="vendor/lenis/lenis.css">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/site.css">
+  <script src="js/boot.js"></script>
 </head>
 <body>
-  <aside class="rail" aria-label="Project navigation">
-    <a class="brand" href="#predict" aria-label="Prediction lab home">
-      <span>SP</span>
-      <strong>PredictLab</strong>
+  <a class="skip-link" href="#predict">Skip to the predictor</a>
+
+  <!-- Preloader -->
+  <div class="preloader" id="preloader" aria-hidden="true">
+    <div class="preloader__top mono">
+      <span>StudyPath AI</span>
+      <span>Major project · 2026</span>
+    </div>
+    <div class="preloader__count" id="preloaderCount">000</div>
+    <div class="preloader__bottom">
+      <p class="mono" id="preloaderLabel">Waking the model</p>
+      <div class="preloader__bar"><i id="preloaderBar"></i></div>
+    </div>
+  </div>
+
+  <!-- The cohort: one particle per student, fixed behind the whole page -->
+  <canvas class="field" id="field" aria-hidden="true"></canvas>
+  <div class="field-veil" id="fieldVeil" aria-hidden="true"></div>
+  <div class="grain" aria-hidden="true"></div>
+
+  <div class="cursor" id="cursor" aria-hidden="true">
+    <i class="cursor__dot"></i>
+    <i class="cursor__ring"><b class="cursor__label mono"></b></i>
+  </div>
+
+  <header class="nav" id="nav">
+    <a class="nav__brand" href="#top" aria-label="StudyPath AI, back to top">
+      <span class="nav__mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span class="nav__word">StudyPath<em>AI</em></span>
     </a>
-    <nav>
-      <a href="#predict">Predict</a>
-      <a href="#explain">Explain</a>
-      <a href="#simulate">Improve</a>
-      <a href="#batch">Batch</a>
-      <a href="#model">Model</a>
+    <nav class="nav__links" aria-label="Sections">
+      <a href="#story" data-nav="story"><span>01</span>Story</a>
+      <a href="#predict" data-nav="predict"><span>02</span>Predict</a>
+      <a href="#simulate" data-nav="simulate"><span>03</span>Simulate</a>
+      <a href="#model" data-nav="model"><span>04</span>Model</a>
     </nav>
-    <div class="api-pill" id="apiPill">Checking API</div>
+    <div class="nav__right">
+      <span class="status mono" id="apiStatus" data-state="checking"><i></i><b>Connecting</b></span>
+      <a class="btn btn--ghost btn--sm" href="/console" data-magnetic data-cursor="Open">Teacher console</a>
+    </div>
+  </header>
+
+  <aside class="rail" id="rail" aria-hidden="true">
+    <span class="rail__index mono" id="railIndex">00</span>
+    <span class="rail__track"><i id="railFill"></i></span>
+    <span class="rail__label mono" id="railLabel">Intro</span>
   </aside>
 
-  <main>
-    <section class="hero" id="predict">
-      <div class="hero-copy">
-        <p class="eyebrow">Student Performance Prediction</p>
-        <h1>Predict academic risk, explain the reason, and map the next improvement step.</h1>
-        <p>
-          This project uses attendance, previous marks, study habits, assessments, backlogs,
-          weak subject, and learning style to classify student performance and recommend action.
+  <main id="top">
+    <!-- 00 · HERO -->
+    <section class="hero" id="hero" data-section="Intro">
+      <div class="hero__meta mono">
+        <span data-reveal>Student performance prediction</span>
+        <span data-reveal>&amp; personalised learning path</span>
+      </div>
+
+      <h1 class="hero__title display" aria-label="Every student is a signal.">
+        <span class="line" aria-hidden="true"><span class="line__in">Every</span></span>
+        <span class="line" aria-hidden="true"><span class="line__in">student</span></span>
+        <span class="line line--accent" aria-hidden="true"><span class="line__in">is a <em class="serif">signal.</em></span></span>
+      </h1>
+
+      <div class="hero__foot">
+        <p class="hero__lede" data-reveal>
+          <b id="heroCount">10,000</b> students. Eight signals each. One model that reads them,
+          explains itself, and maps the way forward.
         </p>
+        <div class="hero__actions" data-reveal>
+          <a class="btn btn--primary" href="#predict" data-magnetic data-cursor="Go">
+            <span>Read a signal</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </a>
+          <a class="btn btn--ghost" href="#story" data-magnetic>How it sees students</a>
+        </div>
       </div>
 
-      <div class="model-strip" aria-label="Current model summary">
-        <div><span>Active model</span><strong id="activeModel">Soft Voting Ensemble</strong></div>
-        <div><span>Accuracy</span><strong>89.6%</strong></div>
-        <div><span>F1 score</span><strong>89.7%</strong></div>
-        <div><span>Output</span><strong>Low to Excellent</strong></div>
-      </div>
+      <dl class="hero__stats mono" data-reveal>
+        <div><dt>Model</dt><dd id="statModel">…</dd></div>
+        <div><dt>Held-out accuracy</dt><dd id="statAccuracy">…</dd></div>
+        <div><dt>F1 score</dt><dd id="statF1">…</dd></div>
+        <div><dt>Outcomes</dt><dd>Low → Excellent</dd></div>
+      </dl>
+
+      <div class="hero__scroll mono" aria-hidden="true"><i></i>Scroll</div>
     </section>
 
-    <section class="lab-grid">
-      <form class="student-form" id="predictionForm">
-        <div class="section-title">
-          <p class="eyebrow">Student Signals</p>
-          <h2>Enter academic profile</h2>
+    <!-- 01 · STORY (pinned, the particle field does the talking) -->
+    <section class="story" id="story" data-section="Story">
+      <div class="story__pin">
+        <div class="story__chapters">
+          <article class="chapter is-active" data-chapter="0">
+            <p class="chapter__no mono">01 / 04 · Noise</p>
+            <h2 class="chapter__title display">Ten thousand<br>students look<br>like <em class="serif">noise.</em></h2>
+            <p class="chapter__text">Attendance, marks, study hours, assignments, internals, backlogs. Eight numbers per person, drifting. Every dot you see is one student.</p>
+          </article>
+          <article class="chapter" data-chapter="1">
+            <p class="chapter__no mono">02 / 04 · Pattern</p>
+            <h2 class="chapter__title display">Plot two<br>signals and<br>the noise <em class="serif">leans.</em></h2>
+            <p class="chapter__text">Attendance across, previous marks up. Show up more, score more. Mostly. The exceptions are exactly who a teacher wants to hear about.</p>
+          </article>
+          <article class="chapter" data-chapter="2">
+            <p class="chapter__no mono">03 / 04 · Signal</p>
+            <h2 class="chapter__title display">The model<br>reads all eight<br>at <em class="serif">once.</em></h2>
+            <p class="chapter__text">An ensemble of decision trees weighs every signal together and sorts each student into one of four outcomes, with a confidence it can be held to.</p>
+          </article>
+          <article class="chapter" data-chapter="3">
+            <p class="chapter__no mono">04 / 04 · Scale</p>
+            <h2 class="chapter__title display"><span id="storyRiskCount">2,456</span><br>need help<br><em class="serif">first.</em></h2>
+            <p class="chapter__text">Sorted, the cohort becomes a queue. The tallest problem is no longer hidden inside an average. That is the whole point.</p>
+          </article>
         </div>
 
-        <div class="form-grid">
-          <label>
-            Attendance (%)
-            <input type="number" id="attendance" min="0" max="100" value="82" required>
-          </label>
-          <label>
-            Previous Marks (%)
-            <input type="number" id="previousMarks" min="0" max="100" value="74" required>
-          </label>
-          <label>
-            Study Hours / Day
-            <input type="number" id="studyHours" min="0" max="12" step="0.5" value="3.5" required>
-          </label>
-          <label>
-            Assignment Score (%)
-            <input type="number" id="assignmentScore" min="0" max="100" value="78" required>
-          </label>
-          <label>
-            Internal Score (%)
-            <input type="number" id="internalScore" min="0" max="100" value="72" required>
-          </label>
-          <label>
-            Backlogs
-            <input type="number" id="backlogs" min="0" max="10" value="0" required>
-          </label>
-          <label>
-            Weak Subject
-            <select id="weakSubject">
-              <option value="mathematics">Mathematics</option>
-              <option value="programming">Programming</option>
-              <option value="database">Database</option>
-              <option value="theory">Theory Subjects</option>
-            </select>
-          </label>
-          <label>
-            Learning Style
-            <select id="learningStyle">
-              <option value="visual">Visual</option>
-              <option value="practice">Practice-based</option>
-              <option value="reading">Reading</option>
-              <option value="mixed">Mixed</option>
-            </select>
-          </label>
+        <!-- HTML labels pinned onto the WebGL formations -->
+        <div class="story__labels mono" id="storyLabels" aria-hidden="true">
+          <span class="axis axis--x" id="axisX">Attendance →</span>
+          <span class="axis axis--y" id="axisY">Previous marks →</span>
+          <span class="clabel" data-class="0"><b>Low</b><i></i></span>
+          <span class="clabel" data-class="1"><b>Average</b><i></i></span>
+          <span class="clabel" data-class="2"><b>Good</b><i></i></span>
+          <span class="clabel" data-class="3"><b>Excellent</b><i></i></span>
         </div>
 
-        <div class="form-actions">
-          <button type="button" id="predictButton">Run Prediction</button>
-          <button type="button" class="secondary" id="simulateButton">Simulate Improvement</button>
-        </div>
-      </form>
-
-      <aside class="result-card" aria-live="polite">
-        <div class="prediction-status">
-          <span id="riskBadge">Ready</span>
-          <strong id="performanceLabel">No prediction yet</strong>
-        </div>
-        <div class="confidence-ring">
-          <svg viewBox="0 0 120 120" aria-hidden="true">
-            <circle cx="60" cy="60" r="50"></circle>
-            <circle id="confidenceCircle" cx="60" cy="60" r="50"></circle>
-          </svg>
-          <div><strong id="confidenceMetric">--</strong><span>confidence</span></div>
-        </div>
-        <p id="resultSummary">Start with a student profile to generate a live backend prediction.</p>
-        <div class="probability-list" id="probabilityList">
-          <div><span>Low</span><i><b style="width: 0%"></b></i><strong>0%</strong></div>
-          <div><span>Average</span><i><b style="width: 0%"></b></i><strong>0%</strong></div>
-          <div><span>Good</span><i><b style="width: 0%"></b></i><strong>0%</strong></div>
-          <div><span>Excellent</span><i><b style="width: 0%"></b></i><strong>0%</strong></div>
-        </div>
-      </aside>
-    </section>
-
-    <section class="insight-grid" id="explain">
-      <article>
-        <div class="section-title">
-          <p class="eyebrow">Explainability</p>
-          <h2>Why this prediction happened</h2>
-        </div>
-        <ul class="reason-list" id="riskReasons">
-          <li>Prediction reasons will appear here.</li>
-        </ul>
-      </article>
-
-      <article>
-        <div class="section-title">
-          <p class="eyebrow">Learning Path</p>
-          <h2>What the student should do next</h2>
-        </div>
-        <ol class="plan-list" id="learningPath">
-          <li>Personalized actions will appear here.</li>
+        <ol class="story__steps mono" aria-hidden="true">
+          <li class="is-active"><i></i>Noise</li>
+          <li><i></i>Pattern</li>
+          <li><i></i>Signal</li>
+          <li><i></i>Scale</li>
         </ol>
-      </article>
-    </section>
-
-    <section class="simulation" id="simulate">
-      <div class="section-title">
-        <p class="eyebrow">Improvement Simulator</p>
-        <h2>What changes would improve the prediction?</h2>
-        <p>Runs the same backend model against improved scenarios without saving extra history rows.</p>
-      </div>
-      <div class="scenario-grid" id="scenarioGrid">
-        <article><span>Waiting</span><strong>Run simulation</strong><p>Try attendance, study, assessment, and full recovery scenarios.</p></article>
       </div>
     </section>
 
-    <section class="batch-section" id="batch">
-      <div class="section-title">
-        <p class="eyebrow">Teacher Batch Mode</p>
-        <h2>Upload student records and find who needs support first.</h2>
-        <p>Required columns: attendance, previous_marks, study_hours, assignment_score, internal_score, backlogs, weak_subject, learning_style.</p>
-      </div>
+    <!-- 02 · PREDICT -->
+    <section class="predict" id="predict" data-section="Predict">
+      <header class="section-head">
+        <p class="section-head__no mono" data-reveal>02 · The instrument</p>
+        <h2 class="section-head__title display" data-split>Now read<br><em class="serif">one</em> student.</h2>
+        <p class="section-head__text" data-reveal>Move the eight signals. The live model answers with an outcome, how sure it is, what pushed it there and what to do next.</p>
+      </header>
 
-      <div class="batch-grid">
-        <div class="upload-panel">
-          <label class="file-drop">
-            <input type="file" id="csvFile" accept=".csv,.xlsx,.xls">
-            <strong>Choose CSV or Excel file</strong>
-            <span>Optional columns: name, usn, department, semester</span>
-          </label>
-          <button type="button" id="uploadCsvButton">Run Batch Prediction</button>
-          <p id="uploadStatus">Upload a file to classify multiple students.</p>
-        </div>
+      <div class="instrument">
+        <form class="console panel" id="predictForm" novalidate autocomplete="off">
+          <div class="console__head">
+            <p class="mono">Input · 8 signals</p>
+            <div class="presets" role="group" aria-label="Example students">
+              <button type="button" class="chip" data-preset="risk">At risk</button>
+              <button type="button" class="chip" data-preset="coasting">Coasting</button>
+              <button type="button" class="chip is-active" data-preset="track">On track</button>
+              <button type="button" class="chip" data-preset="topper">Topper</button>
+            </div>
+          </div>
 
-        <div class="batch-summary" aria-label="Batch prediction summary">
-          <div><span>Total</span><strong id="batchTotal">0</strong></div>
-          <div><span>Low</span><strong id="batchLow">0</strong></div>
-          <div><span>Average</span><strong id="batchAverage">0</strong></div>
-          <div><span>Good</span><strong id="batchGood">0</strong></div>
-          <div><span>Excellent</span><strong id="batchExcellent">0</strong></div>
-        </div>
-      </div>
+          <div class="dials">
+            <label class="dial" data-field="attendance">
+              <span class="dial__top"><span class="dial__name">Attendance</span><output class="dial__value mono" for="attendance">82<small>%</small></output></span>
+              <input type="range" id="attendance" name="attendance" min="0" max="100" step="1" value="82" data-unit="%" data-mark="75">
+              <span class="dial__hint mono">Mark = 75% eligibility line</span>
+            </label>
+            <label class="dial" data-field="previous_marks">
+              <span class="dial__top"><span class="dial__name">Previous semester marks</span><output class="dial__value mono" for="previous_marks">74<small>%</small></output></span>
+              <input type="range" id="previous_marks" name="previous_marks" min="0" max="100" step="1" value="74" data-unit="%">
+            </label>
+            <label class="dial" data-field="study_hours">
+              <span class="dial__top"><span class="dial__name">Study hours per day</span><output class="dial__value mono" for="study_hours">3.5<small>h</small></output></span>
+              <input type="range" id="study_hours" name="study_hours" min="0" max="12" step="0.5" value="3.5" data-unit="h">
+            </label>
+            <label class="dial" data-field="assignment_score">
+              <span class="dial__top"><span class="dial__name">Assignment score</span><output class="dial__value mono" for="assignment_score">78<small>%</small></output></span>
+              <input type="range" id="assignment_score" name="assignment_score" min="0" max="100" step="1" value="78" data-unit="%">
+            </label>
+            <label class="dial" data-field="internal_score">
+              <span class="dial__top"><span class="dial__name">Internal assessment</span><output class="dial__value mono" for="internal_score">72<small>%</small></output></span>
+              <input type="range" id="internal_score" name="internal_score" min="0" max="100" step="1" value="72" data-unit="%">
+            </label>
+            <div class="dial dial--stepper" data-field="backlogs">
+              <span class="dial__top"><span class="dial__name" id="backlogsLabel">Backlogs</span><output class="dial__value mono" id="backlogsOut">0</output></span>
+              <div class="stepper" role="group" aria-labelledby="backlogsLabel">
+                <button type="button" class="stepper__btn" data-step="-1" aria-label="One fewer backlog">−</button>
+                <div class="stepper__pips" id="backlogPips" aria-hidden="true"></div>
+                <button type="button" class="stepper__btn" data-step="1" aria-label="One more backlog">+</button>
+                <input type="hidden" id="backlogs" name="backlogs" value="0">
+              </div>
+            </div>
+          </div>
 
-      <div class="table-card">
-        <div class="table-head">
-          <h3>Batch Results</h3>
-          <button type="button" class="secondary" id="downloadBatchButton" disabled>Download CSV</button>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Student</th>
-                <th>USN</th>
-                <th>Prediction</th>
-                <th>Risk</th>
-                <th>Confidence</th>
-                <th>Top Reason</th>
-                <th>Learning Path</th>
-              </tr>
-            </thead>
-            <tbody id="batchResultsBody">
-              <tr><td colspan="7">Batch results will appear here.</td></tr>
-            </tbody>
-          </table>
+          <div class="segments">
+            <fieldset class="segment">
+              <legend class="mono">Weakest area</legend>
+              <div class="segment__row">
+                <label><input type="radio" name="weak_subject" value="mathematics"><span>Maths</span></label>
+                <label><input type="radio" name="weak_subject" value="programming"><span>Programming</span></label>
+                <label><input type="radio" name="weak_subject" value="database" checked><span>Database</span></label>
+                <label><input type="radio" name="weak_subject" value="theory"><span>Theory</span></label>
+              </div>
+            </fieldset>
+            <fieldset class="segment">
+              <legend class="mono">Learns best by</legend>
+              <div class="segment__row">
+                <label><input type="radio" name="learning_style" value="visual" checked><span>Seeing</span></label>
+                <label><input type="radio" name="learning_style" value="practice"><span>Doing</span></label>
+                <label><input type="radio" name="learning_style" value="reading"><span>Reading</span></label>
+                <label><input type="radio" name="learning_style" value="mixed"><span>Mixed</span></label>
+              </div>
+            </fieldset>
+          </div>
+
+          <div class="console__foot">
+            <button type="submit" class="btn btn--primary btn--wide" id="predictBtn" data-magnetic data-cursor="Run">
+              <span>Run prediction</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </button>
+            <p class="console__error mono" id="predictError" role="alert" hidden></p>
+          </div>
+        </form>
+
+        <div class="readout" id="readout" data-state="idle" aria-live="polite">
+          <div class="readout__main panel">
+            <div class="readout__status mono">
+              <span id="resultRisk" class="badge">Standing by</span>
+              <span id="resultId"></span>
+            </div>
+            <div class="readout__stage">
+              <div class="readout__copy">
+                <p class="readout__kicker mono">Predicted outcome</p>
+                <p class="readout__class display" id="resultClass">— — —</p>
+                <ul class="probs" id="probs" aria-label="Probability of each outcome">
+                  <li data-class="Low"><span>Low</span><i><b></b></i><em class="mono">0%</em></li>
+                  <li data-class="Average"><span>Average</span><i><b></b></i><em class="mono">0%</em></li>
+                  <li data-class="Good"><span>Good</span><i><b></b></i><em class="mono">0%</em></li>
+                  <li data-class="Excellent"><span>Excellent</span><i><b></b></i><em class="mono">0%</em></li>
+                </ul>
+              </div>
+              <div class="orbwrap" id="orbWrap">
+                <canvas class="orb" id="orb" aria-hidden="true"></canvas>
+                <div class="ring" id="ring">
+                  <svg viewBox="0 0 120 120" aria-hidden="true">
+                    <circle class="ring__bg" cx="60" cy="60" r="52"/>
+                    <circle class="ring__fg" id="ringArc" cx="60" cy="60" r="52" pathLength="100"/>
+                  </svg>
+                  <div class="ring__text"><b id="ringValue">0</b><small class="mono" id="ringUnit">% sure</small></div>
+                </div>
+              </div>
+            </div>
+            <p class="readout__note" id="resultNote">Set the signals and run the model. Nothing is guessed in the browser: every number comes from the trained model on the server.</p>
+          </div>
+
+          <div class="why panel">
+            <header class="panel__head">
+              <p class="mono">Why this outcome</p>
+              <p class="why__legend mono"><i class="neg"></i>against<i class="pos"></i>towards</p>
+            </header>
+            <ul class="why__bars" id="whyBars"></ul>
+            <ul class="why__reasons" id="whyReasons"></ul>
+            <p class="empty mono" id="whyEmpty">Explanations appear after a prediction.</p>
+          </div>
+
+          <div class="plan panel">
+            <header class="panel__head">
+              <p class="mono">What to do next</p>
+            </header>
+            <ol class="plan__steps" id="planSteps"></ol>
+            <p class="empty mono" id="planEmpty">A step by step plan appears after a prediction.</p>
+          </div>
         </div>
       </div>
     </section>
 
-    <section class="model-section" id="model">
-      <div class="section-title">
-        <p class="eyebrow">Model Design</p>
-        <h2>Built for tabular academic data.</h2>
+    <!-- 03 · SIMULATE -->
+    <section class="simulate" id="simulate" data-section="Simulate">
+      <header class="section-head section-head--split">
+        <div>
+          <p class="section-head__no mono" data-reveal>03 · What if</p>
+          <h2 class="section-head__title display" data-split>Rewrite the<br><em class="serif">outcome.</em></h2>
+        </div>
+        <div>
+          <p class="section-head__text" data-reveal>A prediction is a starting point. The same model is run again on four realistic improvements, so a student sees which effort actually moves the needle.</p>
+          <button type="button" class="btn btn--primary" id="simulateBtn" data-magnetic data-cursor="Run" data-reveal>
+            <span>Simulate improvements</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </button>
+          <p class="console__error mono" id="simulateError" role="alert" hidden></p>
+        </div>
+      </header>
+
+      <div class="scenarios" id="scenarios" data-state="idle">
+        <article class="scenario scenario--base panel">
+          <p class="mono">Today</p>
+          <p class="scenario__class display" id="baseClass">—</p>
+          <p class="scenario__meta mono" id="baseMeta">Run a prediction first</p>
+          <div class="scenario__probs" id="baseProbs"></div>
+        </article>
+        <div class="scenarios__list" id="scenarioList">
+          <article class="scenario scenario--ghost panel"><p class="mono">Attendance recovery</p><p class="scenario__text">Raise attendance to 85% and keep everything else the same.</p></article>
+          <article class="scenario scenario--ghost panel"><p class="mono">Study habit upgrade</p><p class="scenario__text">Move to four focused hours a day.</p></article>
+          <article class="scenario scenario--ghost panel"><p class="mono">Assessment push</p><p class="scenario__text">Lift assignments and internals by 12 points.</p></article>
+          <article class="scenario scenario--ghost panel"><p class="mono">Full recovery plan</p><p class="scenario__text">All three together.</p></article>
+        </div>
       </div>
-      <div class="model-grid">
-        <article><span>01</span><strong>Validated Inputs</strong><p>Rejects impossible values like attendance above 100 or negative backlogs.</p></article>
-        <article><span>02</span><strong>Engineered Features</strong><p>Uses assessment average, engagement score, study-attendance balance, and backlog pressure.</p></article>
-        <article><span>03</span><strong>Model Selection</strong><p>Compares Random Forest, Extra Trees, Histogram Gradient Boosting, and a soft-voting ensemble.</p></article>
-        <article><span>04</span><strong>Action Output</strong><p>Returns performance class, confidence, risk reasons, and a learning path.</p></article>
+    </section>
+
+    <!-- 04 · MODEL -->
+    <section class="model" id="model" data-section="Model">
+      <header class="section-head">
+        <p class="section-head__no mono" data-reveal>04 · Under the hood</p>
+        <h2 class="section-head__title display" data-split>Nothing hidden.<br>Not even the <em class="serif">mistakes.</em></h2>
+        <p class="section-head__text" data-reveal>These numbers are read live from the training report, measured on students the model never saw. Where it gets things wrong is shown as plainly as where it gets them right.</p>
+      </header>
+
+      <div class="bigstats" id="bigStats">
+        <div class="bigstat"><p class="bigstat__num display"><span data-count id="bigAccuracy">0</span><small>%</small></p><p class="mono">Held-out accuracy</p></div>
+        <div class="bigstat"><p class="bigstat__num display"><span data-count id="bigF1">0</span><small>%</small></p><p class="mono">Weighted F1 score</p></div>
+        <div class="bigstat"><p class="bigstat__num display"><span data-count id="bigCv">0</span><small>%</small></p><p class="mono" id="bigCvLabel">5-fold cross-validation</p></div>
+        <div class="bigstat"><p class="bigstat__num display"><span data-count id="bigRows">0</span></p><p class="mono">Students in training data</p></div>
+      </div>
+
+      <div class="model__grid">
+        <article class="panel compare">
+          <header class="panel__head"><p class="mono">Models compared</p><p class="mono dim" id="compareMetric">Held-out F1</p></header>
+          <ul class="compare__list" id="compareList"></ul>
+        </article>
+
+        <article class="panel matrix">
+          <header class="panel__head"><p class="mono">Confusion matrix</p><p class="mono dim" id="matrixModel"></p></header>
+          <div class="matrix__wrap">
+            <span class="matrix__ylabel mono">Actual</span>
+            <div class="matrix__grid" id="matrixGrid" role="img" aria-label="Confusion matrix"></div>
+            <span class="matrix__xlabel mono">Predicted</span>
+          </div>
+          <p class="matrix__readout" id="matrixReadout">Hover a cell. The diagonal is where the model was right.</p>
+        </article>
+
+        <article class="panel importance">
+          <header class="panel__head"><p class="mono">What the model listens to</p><p class="mono dim" id="importanceKind"></p></header>
+          <ul class="importance__list" id="importanceList"></ul>
+        </article>
+      </div>
+
+      <p class="model__caveat" id="modelCaveat" data-reveal>
+        <span class="mono">Honest note</span>
+        The training data is synthetic, generated to behave like a real cohort. Treat every prediction as advice for a conversation between a student and a teacher, never as a verdict.
+      </p>
+    </section>
+
+    <!-- 05 · PIPELINE (horizontal) -->
+    <section class="pipeline" id="pipeline" data-section="Method">
+      <div class="pipeline__pin">
+        <header class="pipeline__head">
+          <p class="section-head__no mono">05 · Method</p>
+          <h2 class="display">From a form<br>to a <em class="serif">plan.</em></h2>
+        </header>
+        <div class="pipeline__track" id="pipelineTrack">
+          <article class="step"><p class="step__no display">01</p><h3>Validate</h3><p>Impossible inputs are refused before the model ever sees them: attendance above 100, negative backlogs, text where a number belongs.</p><p class="mono step__tag">src/model_features.py</p></article>
+          <article class="step"><p class="step__no display">02</p><h3>Engineer</h3><p>Raw signals are combined into the ones teachers actually reason about: an assessment average, engagement, and backlog pressure.</p><p class="mono step__tag">feature frame</p></article>
+          <article class="step"><p class="step__no display">03</p><h3>Compare</h3><p>Several model families are cross-validated on the training split only. The winner is checked once on students it has never seen.</p><p class="mono step__tag">ml/train_model.py</p></article>
+          <article class="step"><p class="step__no display">04</p><h3>Explain</h3><p>For each student the model reports how much every signal pushed the result up or down, so a prediction can always be questioned.</p><p class="mono step__tag">src/explainability.py</p></article>
+          <article class="step"><p class="step__no display">05</p><h3>Recommend</h3><p>Weak area, risk level and learning style become a dated, concrete plan a student can start on Monday.</p><p class="mono step__tag">src/learning_path.py</p></article>
+          <article class="step step--end"><p class="step__no display">→</p><h3>Then a person decides.</h3><p>The model informs. The teacher and the student choose.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 06 · TEACHERS -->
+    <section class="teachers" id="teachers" data-section="Teachers">
+      <div class="marquee" aria-hidden="true">
+        <div class="marquee__row display">
+          <span>Find who needs you first</span><i></i><span>Find who needs you first</span><i></i><span>Find who needs you first</span><i></i><span>Find who needs you first</span><i></i>
+        </div>
+      </div>
+      <div class="teachers__body">
+        <p class="teachers__text" data-reveal>Upload a class list as CSV or Excel and get every student sorted by risk in seconds, with reasons and a plan for each one. Results download as a spreadsheet. The console is behind a teacher login because student data deserves a locked door.</p>
+        <a class="btn btn--primary btn--xl" href="/console" data-magnetic data-cursor="Open">
+          <span>Open the teacher console</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M8 7h9v9"/></svg>
+        </a>
       </div>
     </section>
   </main>
 
-  <script src="vendor/gsap.min.js"></script>
-  <script src="vendor/ScrollTrigger.min.js"></script>
-  <script src="script.js?v=7"></script>
+  <footer class="footer" id="footer">
+    <div class="footer__top">
+      <p class="mono">Major project</p>
+      <p class="footer__title">Student Performance Prediction and Personalised Learning Path</p>
+      <ul class="footer__stack mono">
+        <li>Python</li><li>Flask</li><li>scikit-learn</li><li>SQLite</li><li>WebGL2</li><li>GSAP</li>
+      </ul>
+    </div>
+    <p class="footer__word display" aria-hidden="true">StudyPath<em class="serif">AI</em></p>
+    <div class="footer__bottom mono">
+      <span id="footerModel">Model · …</span>
+      <a href="#top" data-cursor="Top">Back to top ↑</a>
+      <span id="footerClock">—</span>
+    </div>
+  </footer>
+
+  <script src="vendor/gsap/gsap.min.js" defer></script>
+  <script src="vendor/gsap/ScrollTrigger.min.js" defer></script>
+  <script src="vendor/gsap/SplitText.min.js" defer></script>
+  <script src="vendor/gsap/ScrambleTextPlugin.min.js" defer></script>
+  <script src="vendor/gsap/CustomEase.min.js" defer></script>
+  <script src="vendor/lenis/lenis.min.js" defer></script>
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>
