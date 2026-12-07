@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Teacher console · StudyPath AI</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#07080a">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/console.css">
+</head>
+<body data-view="loading">
+  <canvas class="field" id="field" aria-hidden="true"></canvas>
+  <div class="grain" aria-hidden="true"></div>
+
+  <header class="bar">
+    <a class="bar__brand" href="/" aria-label="StudyPath AI home">
+      <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span>StudyPath<em>AI</em></span>
+    </a>
+    <p class="bar__title mono">Teacher console</p>
+    <div class="bar__right">
+      <span class="mono bar__user" id="userName" hidden></span>
+      <button type="button" class="btn btn--ghost btn--sm" id="logoutBtn" hidden>Sign out</button>
+      <a class="btn btn--ghost btn--sm" href="/">Back to site</a>
+    </div>
+  </header>
+
+  <!-- Sign in -->
+  <main class="gate" id="gate" hidden>
+    <div class="gate__copy">
+      <p class="mono gate__no">Restricted area</p>
+      <h1 class="display gate__title">Student data<br>stays behind<br>a <em class="serif">door.</em></h1>
+      <p class="gate__text">Batch predictions and the prediction history are for teachers only. Sign in to continue.</p>
+    </div>
+    <form class="panel gate__form" id="loginForm" novalidate>
+      <p class="mono">Sign in</p>
+      <label class="field-input">
+        <span class="mono">Username</span>
+        <input type="text" id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required>
+      </label>
+      <label class="field-input">
+        <span class="mono">Password</span>
+        <input type="password" id="password" name="password" autocomplete="current-password" maxlength="256" required>
+      </label>
+      <button type="submit" class="btn btn--primary btn--wide" id="loginBtn">
+        <span>Enter the console</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </button>
+      <p class="form-error mono" id="loginError" role="alert" hidden></p>
+      <p class="gate__hint">The first teacher account is created when the server starts for the first time. The README explains where to find it.</p>
+    </form>
+  </main>
+
+  <!-- Dashboard -->
+  <main class="dash" id="dash" hidden>
+    <section class="dash__head">
+      <p class="mono dash__no">Overview</p>
+      <h1 class="display dash__title">Find who needs<br>you <em class="serif">first.</em></h1>
+    </section>
+
+    <section class="tiles" id="overview" aria-label="Prediction history overview">
+      <article class="panel tile"><p class="mono">Predictions saved</p><p class="tile__num display" id="ovTotal">0</p></article>
+      <article class="panel tile"><p class="mono">Average confidence</p><p class="tile__num display"><span id="ovConfidence">0</span><small>%</small></p></article>
+      <article class="panel tile tile--wide">
+        <p class="mono">Outcomes so far</p>
+        <div class="stack" id="ovStack" role="img" aria-label="Share of each outcome"></div>
+        <ul class="legend mono" id="ovLegend"></ul>
+      </article>
+      <article class="panel tile tile--wide">
+        <p class="mono">Last 14 days</p>
+        <div class="spark" id="ovSpark" role="img" aria-label="Predictions per day"></div>
+      </article>
+    </section>
+
+    <section class="batch" id="batch">
+      <header class="block-head">
+        <p class="mono">01 · Batch prediction</p>
+        <h2 class="display">Upload a class.</h2>
+        <p>CSV or Excel. Required columns: attendance, previous_marks, study_hours, assignment_score, internal_score, backlogs, weak_subject, learning_style. Optional: name, usn, department, semester. Nothing you upload is stored.</p>
+      </header>
+
+      <label class="drop panel" id="drop">
+        <input type="file" id="fileInput" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+        <span class="drop__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg>
+        </span>
+        <span class="drop__title" id="dropTitle">Drop a file here, or click to choose</span>
+        <span class="drop__meta mono" id="dropMeta">.csv or .xlsx · up to 20,000 rows · 5 MB</span>
+        <span class="drop__bar"><i id="dropBar"></i></span>
+      </label>
+      <p class="form-error mono" id="batchError" role="alert" hidden></p>
+
+      <div class="results" id="results" hidden>
+        <div class="summary" id="summary"></div>
+        <div class="stack stack--tall" id="batchStack" role="img" aria-label="Share of each outcome in this upload"></div>
+
+        <div class="toolbar">
+          <div class="filters" id="filters" role="group" aria-label="Filter by outcome">
+            <button type="button" class="chip is-active" data-filter="all">All</button>
+            <button type="button" class="chip" data-filter="Low">Low</button>
+            <button type="button" class="chip" data-filter="Average">Average</button>
+            <button type="button" class="chip" data-filter="Good">Good</button>
+            <button type="button" class="chip" data-filter="Excellent">Excellent</button>
+            <button type="button" class="chip" data-filter="Error">Invalid</button>
+          </div>
+          <label class="search">
+            <span class="mono">Search</span>
+            <input type="search" id="search" placeholder="Name or USN" maxlength="80" autocomplete="off">
+          </label>
+          <button type="button" class="btn btn--ghost btn--sm" id="downloadBtn">Download CSV</button>
+        </div>
+
+        <div class="table-wrap panel">
+          <table class="table" id="batchTable">
+            <thead>
+              <tr>
+                <th scope="col">Student</th>
+                <th scope="col">USN</th>
+                <th scope="col"><button type="button" data-sort="rank">Outcome</button></th>
+                <th scope="col"><button type="button" data-sort="confidence">Confidence</button></th>
+                <th scope="col">Top reason</th>
+              </tr>
+            </thead>
+            <tbody id="batchBody"></tbody>
+          </table>
+        </div>
+        <div class="pager mono" id="batchPager"></div>
+      </div>
+    </section>
+
+    <section class="history" id="history">
+      <header class="block-head">
+        <p class="mono">02 · History</p>
+        <h2 class="display">Every single prediction.</h2>
+        <p>Predictions made from the public instrument are saved here. Batch uploads are not.</p>
+      </header>
+      <div class="table-wrap panel">
+        <table class="table" id="historyTable">
+          <thead>
+            <tr>
+              <th scope="col">When</th>
+              <th scope="col">Outcome</th>
+              <th scope="col">Confidence</th>
+              <th scope="col">Attendance</th>
+              <th scope="col">Marks</th>
+              <th scope="col">Study h</th>
+              <th scope="col">Backlogs</th>
+              <th scope="col">Weak area</th>
+            </tr>
+          </thead>
+          <tbody id="historyBody"></tbody>
+        </table>
+      </div>
+      <div class="pager mono" id="historyPager"></div>
+    </section>
+  </main>
+
+  <script src="vendor/gsap/gsap.min.js" defer></script>
+  <script type="module" src="js/console.js"></script>
+</body>
+</html>
