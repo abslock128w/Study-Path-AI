@@ -19,12 +19,19 @@ export function initHero() {
   // and drifts up: the "signal" stretching out into the cohort.
   const title = $('.hero__title', hero);
   const stretch = { value: 66 };
+  let stretchShown = '';
   gsap
     .timeline({ scrollTrigger: { trigger: hero, start: 'top top', end: 'bottom top', scrub: true } })
     .to(stretch, {
       value: 96,
       ease: 'none',
-      onUpdate: () => title.style.setProperty('--hero-stretch', `${stretch.value.toFixed(1)}%`),
+      // Changing the font's width re-lays-out the whole headline, so do it in half-percent steps only.
+      onUpdate: () => {
+        const value = `${(Math.round(stretch.value * 2) / 2).toFixed(1)}%`;
+        if (value === stretchShown) return;
+        stretchShown = value;
+        title.style.setProperty('--hero-stretch', value);
+      },
     }, 0)
     .to(title, { yPercent: -16, opacity: 0.12, ease: 'none' }, 0)
     .to('.hero__foot, .hero__stats, .hero__meta', { opacity: 0, y: -40, ease: 'none' }, 0);

@@ -23,6 +23,7 @@ import {
   ORB_VS, ORB_FS, ORB_DEPTH_FS, RING_VS, RING_FS, PART_VS, PART_FS, FULLSCREEN_VS, BLUR_FS, COMPOSITE_FS, BLIT_FS,
 } from './orb-shaders.js';
 import { createFallbackOrb, paintOrb2D } from './orb-fallback.js';
+import { due } from './frame-clock.js';
 
 const DEFAULT_COLORS = { low: '#ff5a4f', average: '#ffb238', good: '#35e0d0', excellent: '#c8ff4d', idle: '#8792a8' };
 const PALETTE_KEYS = ['low', 'average', 'good', 'excellent', 'idle'];
@@ -146,7 +147,7 @@ export function createSignalOrb(canvas, options = {}) {
         depth: true,
         stencil: false,
         preserveDrawingBuffer: false,
-        powerPreference: 'default',
+        powerPreference: 'high-performance',
       });
     } catch (err) {
       gl = null;
@@ -615,6 +616,8 @@ function createGLOrb(canvas, gl, opts) {
     raf = 0;
     if (!shouldRun()) return;
     raf = requestAnimationFrame(frame);
+    // Fast screens: draw on every n-th refresh, on the frames the cohort field skips.
+    if (!due(now, 1)) return;
     let dt = lastNow ? (now - lastNow) / 1000 : 1 / 60;
     const resumed = !lastNow || dt > 0.25;
     lastNow = now;

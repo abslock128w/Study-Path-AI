@@ -93,7 +93,7 @@ export async function initStage() {
     // Same query as the stacked story layout in site.css.
     const wide = !window.matchMedia('(max-width: 720px), (max-aspect-ratio: 1/1)').matches;
     // Medium windows give the text a narrower column, so the scene sits a little further right.
-    const ox = wide ? (window.innerWidth <= 1180 ? 0.37 : 0.3) : 0;
+    const ox = wide ? (window.innerWidth <= 1180 ? 0.37 : 0.34) : 0;
     const oy = wide ? 0 : 0.32;
     storyTop = top(story);
     storyLength = Math.max(1, story.offsetHeight - vh);

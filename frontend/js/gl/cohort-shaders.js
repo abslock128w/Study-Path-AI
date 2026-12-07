@@ -416,13 +416,15 @@ export const DOWN_FS = `#version 300 es
 precision highp float;
 uniform sampler2D uTex;
 uniform vec2 uTexel;
+uniform vec2 uUvScale;    // the part of the scene texture that was drawn this frame
 in vec2 vUv;
 out vec4 outColor;
 void main() {
-  vec3 c = texture(uTex, vUv + uTexel * vec2(-1.0, -1.0)).rgb;
-  c += texture(uTex, vUv + uTexel * vec2(1.0, -1.0)).rgb;
-  c += texture(uTex, vUv + uTexel * vec2(-1.0, 1.0)).rgb;
-  c += texture(uTex, vUv + uTexel * vec2(1.0, 1.0)).rgb;
+  vec2 uv = vUv * uUvScale;
+  vec3 c = texture(uTex, uv + uTexel * vec2(-1.0, -1.0)).rgb;
+  c += texture(uTex, uv + uTexel * vec2(1.0, -1.0)).rgb;
+  c += texture(uTex, uv + uTexel * vec2(-1.0, 1.0)).rgb;
+  c += texture(uTex, uv + uTexel * vec2(1.0, 1.0)).rgb;
   c *= 0.25;
   float l = max(c.r, max(c.g, c.b));
   outColor = vec4(c * smoothstep(0.04, 0.5, l), 1.0);
@@ -452,10 +454,11 @@ uniform sampler2D uBloom;
 uniform float uBloomAmt;
 uniform float uExposure;
 uniform float uIntensity;
+uniform vec2 uUvScale;
 in vec2 vUv;
 out vec4 outColor;
 void main() {
-  vec3 c = texture(uScene, vUv).rgb;
+  vec3 c = texture(uScene, vUv * uUvScale).rgb;
   if (uBloomAmt > 0.0) c += texture(uBloom, vUv).rgb * uBloomAmt;
   c *= uExposure;
   float m = max(max(c.r, c.g), c.b);

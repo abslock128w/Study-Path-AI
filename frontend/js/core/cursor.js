@@ -8,10 +8,11 @@ export function initCursor() {
   const label = $('.cursor__label', cursor);
   document.documentElement.classList.add('has-cursor');
 
-  const ringX = gsap.quickTo('.cursor__ring', 'x', { duration: 0.45, ease: 'power3' });
-  const ringY = gsap.quickTo('.cursor__ring', 'y', { duration: 0.45, ease: 'power3' });
-  const dotX = gsap.quickTo('.cursor__dot', 'x', { duration: 0.08, ease: 'none' });
-  const dotY = gsap.quickTo('.cursor__dot', 'y', { duration: 0.08, ease: 'none' });
+  const ringX = gsap.quickTo('.cursor__ring', 'x', { duration: 0.3, ease: 'power3' });
+  const ringY = gsap.quickTo('.cursor__ring', 'y', { duration: 0.3, ease: 'power3' });
+  // The dot is the pointer itself: it moves with no easing at all.
+  const dotX = gsap.quickSetter('.cursor__dot', 'x', 'px');
+  const dotY = gsap.quickSetter('.cursor__dot', 'y', 'px');
 
   window.addEventListener(
     'pointermove',

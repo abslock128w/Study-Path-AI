@@ -13,7 +13,7 @@ import { initStory } from './sections/story.js';
 import { initPredict } from './sections/predict.js';
 import { initSimulate } from './sections/simulate.js';
 import { initModel } from './sections/model.js';
-import { initNav, initRail, initPipeline, initMarquee, initFooter, setApiStatus } from './sections/chrome.js';
+import { initNav, initRail, initPipeline, initMarquee, initFooter, initGrain, setApiStatus } from './sections/chrome.js';
 
 async function boot() {
   const preloader = createPreloader();
@@ -37,6 +37,8 @@ async function boot() {
 
   const [stage, info] = await Promise.all([stagePromise, modelPromise, fonts, wait(1300)]);
 
+  // ?debug exposes the stage for performance checks from the console.
+  if (new URLSearchParams(window.location.search).has('debug')) window.__studypath = { stage, scroll };
   if (stage.meta.count) $('#heroCount').textContent = formatInt(stage.meta.count);
   setApiStatus(Boolean(info), info ? 'Model online' : 'API offline');
 
@@ -54,6 +56,7 @@ async function boot() {
   initRail();
   initMarquee(scroll);
   initFooter();
+  initGrain();
   ScrollTrigger.refresh();
 
   await preloader.finish();

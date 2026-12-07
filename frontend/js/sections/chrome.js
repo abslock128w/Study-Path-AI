@@ -37,12 +37,16 @@ export function initRail() {
   const index = $('#railIndex');
   const label = $('#railLabel');
   const sections = $$('[data-section]');
+  let fillValue = '';
 
   ScrollTrigger.create({
     start: 0,
     end: 'max',
     onUpdate: (self) => {
-      fill.style.transform = `scaleY(${self.progress.toFixed(4)})`;
+      const value = self.progress.toFixed(3);
+      if (value === fillValue) return;
+      fillValue = value;
+      fill.style.transform = `scaleY(${value})`;
     },
   });
 
@@ -64,6 +68,7 @@ export function initPipeline() {
   const section = $('#pipeline');
   const track = $('#pipelineTrack');
   const steps = $$('.step', track);
+  let currentStep = -1;
 
   // Touch devices and reduced motion get a native horizontal swipe instead.
   if (reducedMotion || !finePointer || window.innerWidth < 960) {
@@ -95,12 +100,18 @@ export function initPipeline() {
   // 3D carousel: cards turn to face the viewer as they pass the centre of
   // the screen and swing away, receding, toward the edges.
   function coverflow() {
-    const centre = window.innerWidth / 2;
+    const width = window.innerWidth;
+    const centre = width / 2;
     let nearest = 0;
     let nearestDistance = Infinity;
-    steps.forEach((step, i) => {
+    // Read every position first, then write: interleaving the two would make the
+    // browser lay the page out once per card instead of once per frame.
+    const offsets = steps.map((step) => {
       const box = step.getBoundingClientRect();
-      const offset = (box.left + box.width / 2 - centre) / window.innerWidth; // -1..1 across the screen
+      return (box.left + box.width / 2 - centre) / width; // -1..1 across the screen
+    });
+    steps.forEach((step, i) => {
+      const offset = offsets[i];
       const turn = clamp(offset, -1, 1);
       step.style.setProperty('--ry', `${(turn * -38).toFixed(2)}deg`);
       step.style.setProperty('--tz', `${(-Math.abs(turn) * 220).toFixed(1)}px`);
@@ -110,7 +121,10 @@ export function initPipeline() {
         nearest = i;
       }
     });
-    steps.forEach((step, i) => step.classList.toggle('is-current', i === nearest));
+    if (nearest !== currentStep) {
+      currentStep = nearest;
+      steps.forEach((step, i) => step.classList.toggle('is-current', i === nearest));
+    }
   }
   coverflow();
 }
@@ -120,14 +134,41 @@ export function initMarquee(scroll) {
   if (!row || reducedMotion) return;
   // One "phrase + dot" unit repeats four times: moving by a quarter loops seamlessly.
   let x = 0;
+  // Measure once per resize and only animate while the marquee is on screen.
+  let unit = row.scrollWidth / 4;
+  let visible = false;
+  const remeasure = () => {
+    unit = row.scrollWidth / 4;
+  };
+  window.addEventListener('resize', remeasure);
+  if (document.fonts) document.fonts.ready.then(remeasure);
+  new IntersectionObserver(
+    (entries) => {
+      visible = entries[entries.length - 1].isIntersecting;
+    },
+    { rootMargin: '120px' },
+  ).observe(row.parentElement || row);
   gsap.ticker.add((time, delta) => {
+    if (!visible || unit <= 0) return;
     const velocity = scroll.velocity();
-    x -= (0.035 + Math.abs(velocity) * 0.012) * delta * (velocity < 0 ? -1 : 1);
-    const unit = row.scrollWidth / 4;
+    x -= (0.035 + Math.abs(velocity) * 0.012) * Math.min(delta, 50) * (velocity < 0 ? -1 : 1);
     if (x <= -unit) x += unit;
     if (x > 0) x -= unit;
     row.style.transform = `translate3d(${x.toFixed(2)}px, 0, 0) skewX(${clamp(velocity * -0.25, -8, 8).toFixed(2)}deg)`;
   });
+}
+
+/** Film grain shimmer: the layer jumps to a new offset a few times a second. */
+export function initGrain() {
+  const grain = $('.grain');
+  if (!grain || reducedMotion) return;
+  const offsets = [[0, 0], [-4, 3], [3, -5], [-2, 4], [5, 2], [-5, -2]];
+  let index = 0;
+  setInterval(() => {
+    if (document.hidden) return;
+    index = (index + 1) % offsets.length;
+    grain.style.transform = `translate3d(${offsets[index][0]}%, ${offsets[index][1]}%, 0)`;
+  }, 170);
 }
 
 export function initFooter() {

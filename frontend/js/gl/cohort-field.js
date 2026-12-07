@@ -15,13 +15,22 @@ import {
 } from './cohort-math.js';
 import { createWebGLRenderer } from './cohort-webgl.js';
 import { createCanvas2DRenderer } from './cohort-canvas2d.js';
+import { due, drawInterval, refreshInterval, drawEvery } from './frame-clock.js';
 
 const NEAR = 0.05, FAR = 80;
-// Adaptive quality steps (monotonic: once dropped, never raised again).
+// Adaptive quality steps. The field steps down when the GPU cannot keep up and back up when it can.
 const QUALITY = [
-  { scale: 1, bloom: true }, { scale: 0.85, bloom: true }, { scale: 0.85, bloom: false },
-  { scale: 0.7, bloom: false }, { scale: 0.55, bloom: false },
+  { scale: 1, bloom: true }, { scale: 0.82, bloom: true }, { scale: 0.68, bloom: true }, { scale: 0.55, bloom: false },
 ];
+// Ordinary (1x) screens are supersampled: the field is drawn larger than the screen and scaled
+// down, so every screen pixel is an average of several rendered ones. That is what makes small
+// particles look crisp instead of pixelated. Up to 2x on a small canvas, never below 1.35x,
+// within a pixel budget so a full-screen window stays fast.
+const SUPERSAMPLE = 2, SUPERSAMPLE_MIN = 1.35, SUPERSAMPLE_PIXELS = 3.1e6, MAX_PIXELS = 6.5e6, MAX_PIXELS_TOUCH = 3e6;
+// Dynamic resolution: full sharpness while the particles hold a formation. While they are in
+// flight between formations (motion-streaked anyway) or dimmed to a backdrop behind the page's
+// panels, the scene is drawn with fewer pixels, which is where the frames are won.
+const DRS_FLIGHT = 0.7, DRS_DIM = 0.62;
 // Per transition i -> i+1: camera flight bumps [distance mul, azimuth, elevation] and particle arcs [side, up, toCamera, swirl].
 const TRANS_CAM = [[-0.3, 0.15, -0.02], [0.18, 0.3, 0.06], [0.15, -0.25, 0.08], [0.2, 0.35, 0.1]];
 const JUMP_CAM = [0.25, 0.0, 0.08];
@@ -89,7 +98,7 @@ export function createCohortField(canvas, options = {}) {
     setW: new Float32Array(2), reflect: false,
     layerCount: 0, layerIdx: new Int32Array(3), layerAlpha: new Float32Array(3),
     focusOn: false, focusPos: new Float32Array(3), focusAlpha: 0, focusPx: 40, focusCam: 0, pulse: reduced ? 0 : 1,
-    measureGpu: !!opts.measureGpu,
+    measureGpu: !!opts.measureGpu, drs: 1,
   };
   ['low', 'average', 'good', 'excellent'].forEach((k, i) => F.colors.set(parseColor(colors[k], parseColor(DEFAULT_COLORS[k], [1, 1, 1])), i * 3));
   F.neutral.set(parseColor(colors.neutral, [0.81, 0.84, 0.89]));
@@ -108,9 +117,9 @@ export function createCohortField(canvas, options = {}) {
     hi: new Float32Array([1, 1, 1, 1]), hiT: new Float32Array([1, 1, 1, 1]),
     offX: { x: 0, v: 0 }, offY: { x: 0, v: 0 }, offTX: 0, offTY: 0,
     ptrActive: false, ptrX: 0, ptrY: 0, ptrTX: 0, ptrTY: 0, ptrS: 0,
-    pfX: 0, pfY: 0, pfOn: false, wakeX: 0, wakeY: 0, wakeNext: 1,
+    pfX: 0, pfY: 0, pvX: 0, pvY: 0, pfOn: false, wakeX: 0, wakeY: 0, wakeNext: 1,
     focusOn: false, focusAlpha: 0, focusAlphaT: 0, fEnc: new Float32Array(20), fCls: 0, fTrans: 1, fFrom: new Float32Array(3),
-    time: 0, streamT: 0,
+    time: 0, streamT: 0, drs: 1,
   };
   st.colorMixT = st.colorMix; st.intensityT = st.intensity;
   if (Array.isArray(init.offset)) { st.offX.x = st.offTX = +init.offset[0] || 0; st.offY.x = st.offTY = +init.offset[1] || 0; }
@@ -119,7 +128,9 @@ export function createCohortField(canvas, options = {}) {
   let mode = 'webgl2', renderer = null, activeCanvas = canvas, overlay = null, savedDisplay = '', savedId = '';
   let started = false, destroyed = false, ioVisible = true, lostPending = false, lostTimer = 0;
   let raf = 0, lastNow = 0, needResize = true, zero = true, firstFrame = true, lastDpr = 0;
-  let level = 0, perfAcc = 0, perfCnt = 0, slowSecs = 0, warmUntil = 1.5, fps = 60, frameMs = 16.7;
+  let level = 0, perfAcc = 0, perfCnt = 0, perfLate = 0, warmUntil = 6;
+  let late = 0, calm = 0, trial = null, holdUntil = 0, downHold = 15, upHoldUntil = 0, upHold = 20;
+  let fps = 60, frameMs = 16.7, lockedLevel = false;
   const cssSize = { w: 0, h: 0, dpr: 1 };
   const info = { fps: 60, progress: p0, time: 0 };
   const W = new Float32Array(NF);
@@ -199,7 +210,16 @@ export function createCohortField(canvas, options = {}) {
     lastDpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
     if (cw < 1 || ch < 1) { zero = true; F.bufW = F.bufH = 0; return; }
     zero = false;
-    let dpr = Math.min(lastDpr, maxDpr) * (mode === 'webgl2' ? QUALITY[level].scale : 1);
+    let dpr = Math.min(lastDpr, maxDpr);
+    if (mode === 'webgl2') {
+      if (lastDpr < 1.5 && !coarse) {
+        const fit = Math.sqrt(SUPERSAMPLE_PIXELS / (cw * ch));
+        dpr = Math.max(dpr, lastDpr * clamp(fit / lastDpr, SUPERSAMPLE_MIN, SUPERSAMPLE));
+      }
+      const cap = coarse ? MAX_PIXELS_TOUCH : MAX_PIXELS;
+      dpr = Math.min(dpr, Math.max(1, Math.sqrt(cap / (cw * ch))));
+      dpr *= QUALITY[level].scale;
+    }
     dpr = Math.max(0.5, dpr);
     let bw = Math.max(1, Math.round(cw * dpr)), bh = Math.max(1, Math.round(ch * dpr));
     const maxS = (renderer && renderer.maxSize) || 4096;
@@ -212,8 +232,8 @@ export function createCohortField(canvas, options = {}) {
     for (let f = 0; f < NF; f++) { poseInto(f, false, PA, VA); camFromPose(F.statCams[f], PA, VA); }
     const minWH = Math.min(bw, bh);
     F.minPx = 0.75 * cssSize.dpr;
-    F.maxPx = 0.06 * minWH;
-    F.maxStreak = 0.12 * minWH;
+    F.maxPx = 0.045 * minWH;
+    F.maxStreak = 0.09 * minWH;
     F.focusPx = clamp(0.05 * minWH, 28 * cssSize.dpr, 80 * cssSize.dpr);
     firstFrame = true;
     update(0, now());
@@ -258,7 +278,7 @@ export function createCohortField(canvas, options = {}) {
       st.p.x = st.pTarget = val;
       if (u >= 1) { st.p.x = st.pTarget = st.tweenTo; st.p.v = 0; resolveTween(true); }
     } else if (dt > 0) {
-      springStep(st.p, st.pTarget, 9, dt);
+      springStep(st.p, st.pTarget, 14, dt);
       if (Math.abs(st.p.x - st.pTarget) < 1e-5 && Math.abs(st.p.v) < 1e-5) { st.p.x = st.pTarget; st.p.v = 0; }
     }
     st.p.x = clamp(st.p.x, 0, NF - 1);
@@ -347,6 +367,11 @@ export function createCohortField(canvas, options = {}) {
     F.bloom = mode === 'webgl2' && QUALITY[level].bloom && opts.bloom !== false ? VCur[5] : 0;
     F.time = st.time; F.timePrev = st.time - dt; F.streamT = st.streamT;
     F.colorMix = st.colorMix; F.intensity = st.intensity;
+    // resolution follows the motion: down quickly when a flight starts, back up gently when it lands
+    const dim = clamp((st.intensity - 0.35) / 0.45, 0, 1);
+    const drsT = Math.min(F.streak > 0 ? DRS_FLIGHT : 1, lerp(DRS_DIM, 1, dim * dim * (3 - 2 * dim)));
+    st.drs = dt > 0 ? damp(st.drs, drsT, drsT < st.drs ? 12 : 2.5, dt) : drsT;
+    F.drs = st.drs > 0.985 ? 1 : st.drs;
     for (let c = 0; c < 4; c++) F.hi[c] = st.hi[c];
     F.focusOn = st.focusOn;
     F.focusAlpha = st.focusAlpha;
@@ -379,23 +404,56 @@ export function createCohortField(canvas, options = {}) {
     }
   }
 
+  // Quality control, once a second. It works on outcomes, not on guesses about the GPU:
+  //   * many frames arriving late  -> draw fewer pixels, then check that it actually helped.
+  //     If it did not (the page or the machine is busy, not the GPU), sharpness is restored
+  //     and the controller waits before it tries again.
+  //   * frames on time for a while -> try more pixels, and step back if that makes them late.
+  function changeLevel(to, dir, before) {
+    level = to; needResize = true;
+    trial = { dir, before, at: st.time };
+    warmUntil = st.time + 1.5; calm = 0;
+  }
+
+  function judge(lateNow) {
+    if (mode !== 'webgl2' || lockedLevel) return;
+    if (st.time < warmUntil) { late = lateNow; return; }
+    late = late * 0.5 + lateNow * 0.5;                   // smoothed share of late frames, 0..1
+    calm = late < 0.015 ? calm + 1 : 0;
+    if (trial) {
+      if (st.time - trial.at < 4.5) return;              // let the change settle before judging it
+      const t = trial; trial = null;
+      if (t.dir > 0 && late > Math.max(0.02, t.before * 0.65)) {
+        // fewer pixels did not help: the lateness was never about resolution
+        level = Math.max(0, level - 1); needResize = true; warmUntil = st.time + 1.5;
+        holdUntil = st.time + downHold; downHold = Math.min(downHold * 2, 120);
+      } else if (t.dir < 0 && late > Math.max(0.05, t.before + 0.03)) {
+        // more pixels made frames late: go back and wait longer before the next try
+        level = Math.min(QUALITY.length - 1, level + 1); needResize = true; warmUntil = st.time + 1.5;
+        upHoldUntil = st.time + upHold; upHold = Math.min(upHold * 2, 300);
+      } else if (t.dir > 0) downHold = 15;
+      return;
+    }
+    if (st.time < holdUntil) return;
+    if (late > 0.06 && level < QUALITY.length - 1) changeLevel(level + 1, 1, late);
+    else if (calm >= 5 && level > 0 && st.time > upHoldUntil) changeLevel(level - 1, -1, late);
+  }
+
   function frame(tNow) {
     raf = 0;
     if (!loopAllowed()) return;
-    const dtRaw = lastNow ? (tNow - lastNow) / 1000 : 1 / 60;
+    // Fast screens: draw on every n-th refresh only (see frame-clock.js).
+    if (!due(tNow, 0)) { raf = requestAnimationFrame(frame); return; }
+
+    const dtRaw = lastNow ? (tNow - lastNow) / 1000 : drawInterval();
     lastNow = tNow;
     step(clamp(dtRaw, 0, 0.1), tNow);
-    if (dtRaw > 0 && dtRaw < 0.25) {
+    if (dtRaw > 0 && dtRaw < 0.1) {                      // longer gaps are hitches or a hidden tab, not our speed
       fps = fps * 0.92 + (1 / dtRaw) * 0.08;
       frameMs = frameMs * 0.92 + dtRaw * 1000 * 0.08;
       perfAcc += dtRaw; perfCnt++;
-      if (perfAcc >= 1) {
-        const avg = perfAcc / perfCnt;
-        perfAcc = 0; perfCnt = 0;
-        if (mode === 'webgl2' && st.time > warmUntil && avg > 0.024) {
-          if (++slowSecs >= 2 && level < QUALITY.length - 1) { level++; slowSecs = 0; warmUntil = st.time + 2.5; needResize = true; }
-        } else slowSecs = 0;
-      }
+      if (dtRaw > drawInterval() * 1.45) perfLate++;
+      if (perfAcc >= 1) { const share = perfLate / perfCnt; perfAcc = 0; perfCnt = 0; perfLate = 0; judge(share); }
     }
     if (field.onFrame) {
       info.fps = Math.round(fps); info.time = st.time;
@@ -508,11 +566,16 @@ export function createCohortField(canvas, options = {}) {
       T[2] = st.ptrS * 0.4; T[3] = TRAIL_RADIUS; V[0] = V[1] = 0;
       return;
     }
-    if (!st.pfOn) { st.pfX = st.wakeX = st.ptrTX; st.pfY = st.wakeY = st.ptrTY; st.pfOn = true; }
+    if (!st.pfOn) { st.pfX = st.wakeX = st.ptrTX; st.pfY = st.wakeY = st.ptrTY; st.pvX = st.pvY = 0; st.pfOn = true; }
+    // The gap sits exactly under the cursor (no smoothing on position, so it never trails behind).
+    // Only the speed is smoothed, because pointer events arrive in uneven bursts.
     const px = st.pfX, py = st.pfY;
-    st.pfX = damp(st.pfX, st.ptrTX, 22, dt); st.pfY = damp(st.pfY, st.ptrTY, 22, dt);
-    let vx = 0, vy = 0;
-    if (dt > 0) { vx = (st.pfX - px) * asp / dt; vy = (st.pfY - py) / dt; }
+    st.pfX = st.ptrTX; st.pfY = st.ptrTY;
+    if (dt > 0) {
+      st.pvX = damp(st.pvX, (st.pfX - px) * asp / dt, 14, dt);
+      st.pvY = damp(st.pvY, (st.pfY - py) / dt, 14, dt);
+    }
+    const vx = st.pvX, vy = st.pvY;
     const speed = Math.hypot(vx, vy);                       // screen heights per second
     const k = speed > 1e-5 ? Math.min(speed, 4) * 0.016 / speed : 0;
     T[0] = st.pfX; T[1] = st.pfY; T[3] = TRAIL_RADIUS;
@@ -609,6 +672,13 @@ export function createCohortField(canvas, options = {}) {
     if (field.onFrame) { info.fps = Math.round(fps); info.time = st.time; try { field.onFrame(info); } catch (e) { console.error(e); } }
   }
 
+  // Pin the quality level (0 = best) for tests; null hands control back to the automatic choice.
+  function setQuality(n) {
+    lockedLevel = n != null;
+    if (lockedLevel) level = clamp(Math.round(+n) || 0, 0, QUALITY.length - 1);
+    needResize = true; requestDraw();
+  }
+
   function start() { if (destroyed) return; started = true; updateRunning(); }
   function stop() { started = false; haltLoop(); }
   function resize() { if (destroyed) return; doResize(); requestDraw(); }
@@ -638,12 +708,12 @@ export function createCohortField(canvas, options = {}) {
     get mode() { return mode; },
     onFrame: null,
     setProgress, setFormation, setColorMix, setHighlight, setFocus, setPointer, setIntensity, setOffset,
-    getAnchors, resize, start, stop, destroy, tick,
+    getAnchors, resize, start, stop, destroy, tick, setQuality,
     get debug() {
       return {
         mode, level, scale: QUALITY[level].scale, progress: info.progress, time: st.time, bloom: F.bloom > 0, hdr: !!(renderer && renderer.hdr), format: renderer && renderer.format ? renderer.format : '2d',
-        bufW: F.bufW, bufH: F.bufH, cssW: cssSize.w, cssH: cssSize.h, dpr: cssSize.dpr,
-        fps: Math.round(fps), frameMs: Math.round(frameMs * 10) / 10, gpuMs: renderer && renderer.gpuMs ? Math.round(renderer.gpuMs * 100) / 100 : null,
+        late: Math.round(late * 1000) / 10, drs: Math.round(F.drs * 100) / 100, bufW: F.bufW, bufH: F.bufH, cssW: cssSize.w, cssH: cssSize.h, dpr: cssSize.dpr,
+        every: drawEvery(), refreshHz: Math.round(1 / refreshInterval()), fps: Math.round(fps), frameMs: Math.round(frameMs * 10) / 10, gpuMs: renderer && renderer.gpuMs ? Math.round(renderer.gpuMs * 100) / 100 : null,
         error: renderer && renderer.error ? renderer.error : '', count: co.n, classCounts: co.counts.slice(), reduced,
       };
     },

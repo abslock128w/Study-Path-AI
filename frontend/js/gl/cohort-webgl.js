@@ -7,7 +7,7 @@ import * as SH from './cohort-shaders.js';
 
 const CTX_ATTRS = {
   alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false,
-  preserveDrawingBuffer: false, powerPreference: 'default',
+  preserveDrawingBuffer: false, powerPreference: 'high-performance',
 };
 
 const P_UNI = ['uViewProj', 'uPrevViewProj', 'uEye', 'uViewport', 'uShift', 'uShiftPrev', 'uTrail', 'uTrailV', 'uAspect',
@@ -17,9 +17,9 @@ const P_UNI = ['uViewProj', 'uPrevViewProj', 'uEye', 'uViewport', 'uShift', 'uSh
   'uColors', 'uNeutral', 'uColorMix', 'uHi', 'uEnergy'];
 const L_UNI = ['uViewProj', 'uShift', 'uScatHalf', 'uFloor', 'uSetW', 'uFog', 'uLineColor', 'uEnergy'];
 const F_UNI = ['uViewProj', 'uShift', 'uFocusPos', 'uFocusPx', 'uViewport', 'uFocusColor', 'uTime', 'uFocusAlpha', 'uPulse', 'uEnergy'];
-const D_UNI = ['uTex', 'uTexel'];
+const D_UNI = ['uTex', 'uTexel', 'uUvScale'];
 const B_UNI = ['uTex', 'uDir'];
-const C_UNI = ['uScene', 'uBloom', 'uBloomAmt', 'uExposure', 'uIntensity'];
+const C_UNI = ['uScene', 'uBloom', 'uBloomAmt', 'uExposure', 'uIntensity', 'uUvScale'];
 
 export function createWebGLRenderer(canvas, model, hooks = {}) {
   let gl = null;
@@ -28,6 +28,11 @@ export function createWebGLRenderer(canvas, model, hooks = {}) {
 
   const R = { gl, hdr: false, lost: false, res: null, error: '', gpuMs: 0, maxSize: 4096 };
   const shiftTmp = new Float32Array(2);
+  const dofTmp = new Float32Array(3);
+  // Dynamic resolution: the scene is drawn into the lower-left `px` fraction of its framebuffer
+  // and stretched back to full size by the composite pass. Changing `px` costs nothing (no
+  // reallocation), so it can follow the motion frame by frame.
+  let px = 1;
 
   function compile(type, src) {
     const s = gl.createShader(type);
@@ -202,8 +207,9 @@ export function createWebGLRenderer(canvas, model, hooks = {}) {
   function particleCam(u, cam, sx, sy) {
     camUniforms(u, cam, sx, sy);
     gl.uniform3fv(u.uEye, cam.eye);
-    gl.uniform1f(u.uSizeScale, cam.sizeScale);
-    gl.uniform3fv(u.uDof, cam.dof);
+    gl.uniform1f(u.uSizeScale, cam.sizeScale * px);
+    dofTmp[0] = cam.dof[0]; dofTmp[1] = cam.dof[1] * px; dofTmp[2] = cam.dof[2] * px;
+    gl.uniform3fv(u.uDof, dofTmp);
     gl.uniform2fv(u.uFog, cam.fog);
   }
 
@@ -213,7 +219,7 @@ export function createWebGLRenderer(canvas, model, hooks = {}) {
     const { p, u } = R.res.part, L = F.L;
     gl.useProgram(p);
     gl.bindVertexArray(R.res.partVao);
-    gl.uniform2f(u.uViewport, F.bufW, F.bufH);
+    gl.uniform2f(u.uViewport, F.bufW * px, F.bufH * px);
     gl.uniform1f(u.uAspect, F.aspect);
     gl.uniform4fv(u.uTrail, F.trail);
     gl.uniform2fv(u.uTrailV, F.trailV);
@@ -221,8 +227,8 @@ export function createWebGLRenderer(canvas, model, hooks = {}) {
     gl.uniform1f(u.uTimePrev, F.timePrev);
     gl.uniform1f(u.uMotion, F.motion);
     gl.uniform1f(u.uStreamT, F.streamT);
-    gl.uniform1f(u.uMinPx, F.minPx);
-    gl.uniform1f(u.uMaxPx, F.maxPx);
+    gl.uniform1f(u.uMinPx, F.minPx * px);
+    gl.uniform1f(u.uMaxPx, F.maxPx * px);
     gl.uniform1f(u.uNear, F.near);
     gl.uniform4fv(u.uClu, L.clu);
     gl.uniform4fv(u.uCluAxis, L.cluAxis);
@@ -236,7 +242,7 @@ export function createWebGLRenderer(canvas, model, hooks = {}) {
     gl.uniform1f(u.uColorMix, F.colorMix);
     gl.uniform4fv(u.uHi, F.hi);
     gl.uniform1f(u.uEnergy, R.hdr ? 1 : 0.25);
-    gl.uniform1f(u.uMaxStreak, F.maxStreak);
+    gl.uniform1f(u.uMaxStreak, F.maxStreak * px);
     if (F.mode === 0) {
       bindForms(F.idxA, F.idxB, F.idxC);
       gl.uniform1i(u.uMode, 0);
@@ -281,8 +287,8 @@ export function createWebGLRenderer(canvas, model, hooks = {}) {
     const sy = F.mode === 0 ? F.shift[1] : F.pageOff[1] + cam.shift[1];
     camUniforms(u, cam, sx, sy);
     gl.uniform3fv(u.uFocusPos, F.focusPos);
-    gl.uniform1f(u.uFocusPx, F.focusPx);
-    gl.uniform2f(u.uViewport, F.bufW, F.bufH);
+    gl.uniform1f(u.uFocusPx, F.focusPx * px);
+    gl.uniform2f(u.uViewport, F.bufW * px, F.bufH * px);
     gl.uniform3fv(u.uFocusColor, F.focusColor);
     gl.uniform1f(u.uTime, F.time);
     gl.uniform1f(u.uFocusAlpha, F.focusAlpha);
@@ -311,14 +317,22 @@ export function createWebGLRenderer(canvas, model, hooks = {}) {
     const res = R.res;
     if (F.bufW !== res.w || F.bufH !== res.h) allocTargets(F.bufW, F.bufH);
     let query = null;
-    if (R.timer && F.measureGpu && R.queries.length < 4) {
+    if (R.timer && F.measureGpu && R.queries.length < 2) {
       query = gl.createQuery();
       gl.beginQuery(R.timer.TIME_ELAPSED_EXT, query);
     }
+    const want = F.drs > 0 && F.drs < 1 ? F.drs : 1;
+    const sw = Math.max(1, Math.round(res.w * want)), sh = Math.max(1, Math.round(res.h * want));
+    px = sw / res.w;
+    const us = sw / res.w, vs = sh / res.h;
     gl.bindFramebuffer(gl.FRAMEBUFFER, res.scene.fbo);
-    gl.viewport(0, 0, res.w, res.h);
+    gl.viewport(0, 0, sw, sh);
     gl.clearColor(0, 0, 0, 0);
+    // Clear a two-pixel margin as well, so filtering at the edge never picks up an older, larger frame.
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(0, 0, Math.min(res.w, sw + 2), Math.min(res.h, sh + 2));
     gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.disable(gl.SCISSOR_TEST);
     gl.enable(gl.BLEND);
     gl.blendEquation(gl.FUNC_ADD);
     gl.blendFunc(gl.ONE, gl.ONE);
@@ -334,6 +348,7 @@ export function createWebGLRenderer(canvas, model, hooks = {}) {
       gl.bindTexture(gl.TEXTURE_2D, res.scene.tex);
       gl.uniform1i(res.down.u.uTex, 0);
       gl.uniform2f(res.down.u.uTexel, 1 / res.w, 1 / res.h);
+      gl.uniform2f(res.down.u.uUvScale, us, vs);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       pass(res.blur, res.bloomB, res.bw, res.bh);
       gl.bindTexture(gl.TEXTURE_2D, res.bloomA.tex);
@@ -355,6 +370,7 @@ export function createWebGLRenderer(canvas, model, hooks = {}) {
     gl.uniform1f(res.comp.u.uBloomAmt, bloom);
     gl.uniform1f(res.comp.u.uExposure, R.hdr ? 1 : 4);
     gl.uniform1f(res.comp.u.uIntensity, F.intensity);
+    gl.uniform2f(res.comp.u.uUvScale, us, vs);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.activeTexture(gl.TEXTURE0);
     if (query) { gl.endQuery(R.timer.TIME_ELAPSED_EXT); R.queries.push(query); }
@@ -415,6 +431,7 @@ export function createWebGLRenderer(canvas, model, hooks = {}) {
     get format() { return R.fmt; },
     get error() { return R.error; },
     get gpuMs() { return R.gpuMs; },
+
     get maxSize() { return R.maxSize; },
     gl,
     render,
