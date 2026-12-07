@@ -35,13 +35,16 @@ const CAM_DIST = 12;
 const ELEVATION = 0.32;
 
 // Adaptive quality ladder. It only ever steps down, so it cannot oscillate.
+// bloom: bloom-source resolution as a fraction of the canvas CSS size.
 const QUALITY = [
   { bloom: 0.5, mesh: 64, scale: 1 },
-  { bloom: 0.25, mesh: 64, scale: 1 },
-  { bloom: 0.25, mesh: 32, scale: 1 },
-  { bloom: 0.25, mesh: 20, scale: 0.75 },
+  { bloom: 0.34, mesh: 64, scale: 1 },
+  { bloom: 0.34, mesh: 32, scale: 1 },
+  { bloom: 0.34, mesh: 20, scale: 0.75 },
 ];
 const SLOW_FRAME_MS = 24;
+const ANGLE_WRAP = 2000 * Math.PI;
+const NOISE_WRAP = 17340;
 
 // ---------------------------------------------------------------- springs
 let n = 0;
@@ -128,13 +131,18 @@ export function createSignalOrb(canvas, options = {}) {
     throw new TypeError('createSignalOrb(canvas, options): a <canvas> element is required');
   }
   const opts = resolveOptions(options);
+  pinUnsizedCanvas(canvas);
   let gl = null;
   if (!opts.forceFallback) {
+    // At high pixel ratios skip the browser's 4x MSAA buffers (memory and
+    // resolve bandwidth); the shaders anti-alias the silhouette and the rings.
+    const dpr = opts.pixelRatio || Math.min(window.devicePixelRatio || 1, opts.maxDpr);
+    opts.msaa = typeof opts.antialias === 'boolean' ? opts.antialias : dpr < 1.75;
     try {
       gl = canvas.getContext('webgl2', {
         alpha: true,
         premultipliedAlpha: true,
-        antialias: true,
+        antialias: opts.msaa,
         depth: true,
         stencil: false,
         preserveDrawingBuffer: false,
@@ -152,6 +160,26 @@ export function createSignalOrb(canvas, options = {}) {
   return createGLOrb(canvas, gl, opts);
 }
 
+// The canvas should be sized with CSS. If it is not (its layout size follows
+// its pixel size), DPR scaling would feed back through the ResizeObserver and
+// grow it forever, so pin its current CSS size inline once. Detected by nudging
+// the pixel size and checking whether the layout box follows.
+function pinUnsizedCanvas(canvas) {
+  if (!canvas.isConnected || canvas.style.width || canvas.style.height) return;
+  const w0 = canvas.width;
+  const h0 = canvas.height;
+  const before = canvas.getBoundingClientRect();
+  canvas.width = w0 + 16;
+  canvas.height = h0 + 16;
+  const after = canvas.getBoundingClientRect();
+  canvas.width = w0;
+  canvas.height = h0;
+  if (after.width !== before.width && after.height !== before.height) {
+    canvas.style.width = `${before.width}px`;
+    canvas.style.height = `${before.height}px`;
+  }
+}
+
 function resolveOptions(o) {
   const colors = Object.assign({}, DEFAULT_COLORS, (o && o.colors) || {});
   const maxDpr = Number.isFinite(o.maxDpr) && o.maxDpr > 0 ? o.maxDpr : 2;
@@ -167,6 +195,7 @@ function resolveOptions(o) {
     interactive: o.interactive !== false,
     cursor: Boolean(o.cursor),
     pixelRatio: Number.isFinite(o.pixelRatio) && o.pixelRatio > 0 ? o.pixelRatio : 0,
+    antialias: typeof o.antialias === 'boolean' ? o.antialias : undefined,
     forceFallback: Boolean(o.forceFallback),
   };
 }
@@ -176,6 +205,9 @@ function resolveOptions(o) {
 function createGLOrb(canvas, gl, opts) {
   const reduced = opts.reducedMotion;
   const info = { fps: 0, time: 0, frameMs: 0, quality: 0, mode: 'webgl2' };
+  // a reused canvas keeps its original context attributes: ask the context
+  const attrs = gl.getContextAttributes();
+  const msaa = Boolean(attrs && attrs.antialias);
 
   // ---------------------------------------------------------- palette
   const pal = new Float32Array(15);
@@ -289,6 +321,9 @@ function createGLOrb(canvas, gl, opts) {
   let emaFrame = 16.7;
   let slowFor = 0;
   let qualityCooldown = 2;
+  let probeSync = null; // GPU fence used only while frames are slow
+  let probes = 0;
+  let gpuBusy = 0;
   let fallbackPainter = null; // set only if shaders fail on a live context
 
   const api = {
@@ -471,6 +506,8 @@ function createGLOrb(canvas, gl, opts) {
       if (opts.cursor) canvas.style.cursor = prevCursor;
     }
     if (!gl.isContextLost()) {
+      if (probeSync) gl.deleteSync(probeSync);
+      probeSync = null;
       freeGL();
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.clearColor(0, 0, 0, 0);
@@ -583,6 +620,7 @@ function createGLOrb(canvas, gl, opts) {
     lastNow = now;
     if (resumed) dt = 1 / 60;
     if (needsResize) resize();
+    if (probeSync) readProbe();
     update(Math.min(dt, 1 / 20));
     if (R) render();
     else if (fallbackPainter) fallbackPainter();
@@ -592,6 +630,15 @@ function createGLOrb(canvas, gl, opts) {
       info.quality = quality;
       api.onFrame(info);
     }
+  }
+
+  function readProbe() {
+    const st = gl.clientWaitSync(probeSync, 0, 0);
+    gl.deleteSync(probeSync);
+    probeSync = null;
+    if (st === gl.WAIT_FAILED) return;
+    probes++;
+    if (st === gl.TIMEOUT_EXPIRED) gpuBusy++;
   }
 
   function trackPerformance(now, dt, resumed) {
@@ -616,13 +663,27 @@ function createGLOrb(canvas, gl, opts) {
       qualityCooldown -= dt;
       return;
     }
-    if (emaFrame > SLOW_FRAME_MS) slowFor += dt;
-    else slowFor = Math.max(0, slowFor - dt * 2);
+    if (emaFrame > SLOW_FRAME_MS) {
+      slowFor += dt;
+      // Slow frames: is it our GPU work, or a throttled / busy page? Drop a
+      // fence after this frame and look at it next frame (non-blocking). Only
+      // created while frames are slow, so the normal path allocates nothing.
+      if (!probeSync && R && quality < QUALITY.length - 1) probeSync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    } else {
+      slowFor = Math.max(0, slowFor - dt * 2);
+    }
     if (slowFor > 2 && quality < QUALITY.length - 1 && R) {
-      quality++;
-      applyQuality();
+      // GPU-bound when most probes were still pending one frame later. A 30 Hz
+      // battery-saver cap or a busy main thread leaves the GPU idle: keep quality.
+      const gpuBound = probes < 6 || gpuBusy / probes > 0.4;
+      if (gpuBound) {
+        quality++;
+        applyQuality();
+        qualityCooldown = 3;
+      }
       slowFor = 0;
-      qualityCooldown = 3;
+      probes = 0;
+      gpuBusy = 0;
     }
   }
 
@@ -648,18 +709,21 @@ function createGLOrb(canvas, gl, opts) {
     // clocks (integrated, so speed changes never jump the pattern)
     const motion = reduced ? 0 : 1;
     noiseT += dt * X[SPEED];
-    if (noiseT > 17340) noiseT -= 17340; // keeps simplex inputs small (noise period 867)
-    waveT = (waveT + dt * (0.35 + X[SPEED] * 1.6) * motion) % 6283.18;
-    wobbleT = (wobbleT + dt * 0.55 * motion) % 17340;
-    rippleT = (rippleT + dt * 7 * motion) % 6283.18;
-    detailT = (detailT + dt * X[DETAIL_S]) % 17340;
-    flickerT = (flickerT + dt * 11 * motion) % 6283.18;
-    filmT = (filmT + dt * 0.12 * motion) % 6283.18;
+    if (noiseT > NOISE_WRAP) noiseT -= NOISE_WRAP; // keeps simplex inputs small
+    // Every wrap below is an exact period of how the clock is used (2000 pi
+    // for angles, 17340 = 20 x the 867 simplex period for noise offsets), so
+    // wrapping never makes the animation jump, even after hours.
+    waveT = (waveT + dt * (0.35 + X[SPEED] * 1.6) * motion) % ANGLE_WRAP;
+    wobbleT = (wobbleT + dt * 0.55 * motion) % NOISE_WRAP;
+    rippleT = (rippleT + dt * 7 * motion) % ANGLE_WRAP;
+    detailT = (detailT + dt * X[DETAIL_S]) % NOISE_WRAP;
+    flickerT = (flickerT + dt * 11 * motion) % ANGLE_WRAP;
+    filmT = (filmT + dt * 0.12 * motion) % ANGLE_WRAP;
     partT = (partT + dt * motion) % 10000;
-    partOrbit = (partOrbit + dt * X[PART_SPEED]) % 6283.18;
+    partOrbit = (partOrbit + dt * X[PART_SPEED]) % (2 * ANGLE_WRAP);
     scanT = (scanT + dt * 1.05) % 4000;
-    precT = (precT + dt * (reduced ? 0.15 : 1)) % 6283.18;
-    breathT = (breathT + dt * 1.25 * motion) % 6283.18;
+    precT = (precT + dt * (reduced ? 0.15 : 1)) % ANGLE_WRAP;
+    breathT = (breathT + dt * 1.25 * motion) % ANGLE_WRAP;
     for (let i = 0; i < 4; i++) {
       ringPhase[i] = (ringPhase[i] + dt * X[RING_SPEED] * (0.085 + 0.022 * i)) % 1;
     }
@@ -729,8 +793,9 @@ function createGLOrb(canvas, gl, opts) {
       ringC[i * 4 + 3] = 0;
     }
 
-    // override cage (rigidly attached to the orb, closes in with overshoot)
-    const ov = clamp(X[OVERRIDE], 0, 1.4);
+    // override cage (rigidly attached to the orb, closes in with overshoot;
+    // the overshoot is capped so the bands never dip inside the orb)
+    const ov = clamp(X[OVERRIDE], 0, 1.12);
     for (let j = 0; j < CAGE_COUNT; j++) {
       const k = CAGE_FIRST + j;
       mat3Mul(ringRot, mOrb, mCage, k * 9, 0, j * 9);
@@ -762,7 +827,7 @@ function createGLOrb(canvas, gl, opts) {
     let dx = S.x[PTR_X] * tanX;
     let dy = S.x[PTR_Y] * tanY;
     let dz = -1;
-    const inv = 1 / Math.hypot(dx, dy, dz);
+    const inv = 1 / Math.sqrt(dx * dx + dy * dy + dz * dz);
     dx *= inv;
     dy *= inv;
     dz *= inv;
@@ -779,7 +844,7 @@ function createGLOrb(canvas, gl, opts) {
     let hx = ox + dx * t;
     let hy = oy + dy * t;
     let hz = oz + dz * t;
-    const hl = Math.hypot(hx, hy, hz) || 1;
+    const hl = Math.sqrt(hx * hx + hy * hy + hz * hz) || 1;
     if (disc < 0) fall = Math.exp(-(hl - rr) * 5);
     hx /= hl;
     hy /= hl;
@@ -957,9 +1022,10 @@ function createGLOrb(canvas, gl, opts) {
 
   function buildTargets(W, H) {
     freeTargets();
-    const scale = QUALITY[quality].bloom;
-    const w0 = Math.max(8, Math.round(W * scale));
-    const h0 = Math.max(8, Math.round(H * scale));
+    // sized from CSS pixels: a soft glow needs no more, whatever the DPR
+    const scale = QUALITY[quality].bloom / Math.max(1, pxRatio);
+    const w0 = Math.max(8, Math.round(W * Math.min(0.5, scale)));
+    const h0 = Math.max(8, Math.round(H * Math.min(0.5, scale)));
     const w1 = Math.max(4, w0 >> 1), h1 = Math.max(4, h0 >> 1);
     const w2 = Math.max(2, w1 >> 1), h2 = Math.max(2, h1 >> 1);
     const t = {
@@ -1224,7 +1290,7 @@ function createGLOrb(canvas, gl, opts) {
     let bright = X[BRIGHT];
     if (reduced && think > 0.01) bright *= 1 - 0.12 * think * (0.5 + 0.5 * Math.sin(time * 2.4));
     gl.uniform4f(u.uMat3, clamp(X[SAT], 0, 1.2), bright, clamp(X[SCAN], 0, 1), flash);
-    gl.uniform4f(u.uMat4, clamp(X[RESOLVED], 0, 1), clamp(X[OVERRIDE], 0, 1), 0.9, 0);
+    gl.uniform4f(u.uMat4, clamp(X[RESOLVED], 0, 1), clamp(X[OVERRIDE], 0, 1), 0.9, msaa || bloom ? 0 : 1);
     const scanPos = 1.3 - (scanT % 1) * 2.6;
     gl.uniform4f(u.uTimes, detailT, flickerT, scanPos, filmT);
     gl.uniform4f(u.uPass, bloom ? 1 : 0, threshold, gain, 1);
@@ -1296,6 +1362,7 @@ function createGLOrb(canvas, gl, opts) {
     e.preventDefault();
     lost = true;
     R = null;
+    probeSync = null; // GL objects die with the context
     updateRunning();
   }
 
@@ -1454,25 +1521,27 @@ function createGLOrb(canvas, gl, opts) {
     return (performance.now() - t0) / count;
   }
 
-  // GPU time per frame via EXT_disjoint_timer_query_webgl2 (if exposed).
+  // GPU time per frame via EXT_disjoint_timer_query_webgl2 (if exposed). The
+  // frames are issued back to back, each wrapped in its own timer query, and
+  // the results are polled with timers (independent of rAF throttling).
   function measureGpu(count = 60) {
     const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     if (!ext || !R) return Promise.resolve(null);
+    if (needsResize) resize();
+    const pending = [];
+    for (let i = 0; i < count; i++) {
+      const q = gl.createQuery();
+      gl.beginQuery(ext.TIME_ELAPSED_EXT, q);
+      update(1 / 60);
+      render();
+      gl.endQuery(ext.TIME_ELAPSED_EXT);
+      pending.push(q);
+    }
     return new Promise((resolve) => {
       const results = [];
-      let issued = 0;
-      const pending = [];
-      const tick = () => {
-        if (destroyed || !R) return resolve(null);
-        if (issued < count) {
-          const q = gl.createQuery();
-          gl.beginQuery(ext.TIME_ELAPSED_EXT, q);
-          update(1 / 60);
-          render();
-          gl.endQuery(ext.TIME_ELAPSED_EXT);
-          pending.push(q);
-          issued++;
-        }
+      let polls = 0;
+      const poll = () => {
+        if (destroyed || !R || gl.isContextLost()) return resolve(null);
         for (let i = pending.length - 1; i >= 0; i--) {
           const q = pending[i];
           if (gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) {
@@ -1481,12 +1550,14 @@ function createGLOrb(canvas, gl, opts) {
             pending.splice(i, 1);
           }
         }
-        if (issued >= count && pending.length === 0) {
-          results.sort((a, b) => a - b);
-          resolve(results.length ? { median: results[results.length >> 1], min: results[0], max: results[results.length - 1], n: results.length } : null);
-        } else requestAnimationFrame(tick);
+        if (pending.length && ++polls < 200) return setTimeout(poll, 16);
+        results.sort((a, b) => a - b);
+        resolve(results.length ? {
+          median: results[results.length >> 1], p90: results[Math.floor(results.length * 0.9)],
+          min: results[0], max: results[results.length - 1], n: results.length,
+        } : null);
       };
-      requestAnimationFrame(tick);
+      setTimeout(poll, 16);
     });
   }
 }

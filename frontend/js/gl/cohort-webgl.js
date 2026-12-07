@@ -60,7 +60,8 @@ export function createWebGLRenderer(canvas, model, hooks = {}) {
   function makeTarget(w, h) {
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
-    if (R.hdr) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    if (R.fmt === 'r11') gl.texImage2D(gl.TEXTURE_2D, 0, gl.R11F_G11F_B10F, w, h, 0, gl.RGB, gl.HALF_FLOAT, null);
+    else if (R.fmt === 'rgba16f') gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
     else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -84,13 +85,14 @@ export function createWebGLRenderer(canvas, model, hooks = {}) {
     const res = R.res;
     freeTarget(res.scene); freeTarget(res.bloomA); freeTarget(res.bloomB);
     res.scene = makeTarget(w, h);
-    if (!res.scene.ok && R.hdr) { // half-float not renderable after all: fall back to 8-bit
+    while (!res.scene.ok && R.fmt !== 'rgba8') { // packed / half float not renderable: step down
       freeTarget(res.scene);
-      R.hdr = false;
+      R.fmt = R.fmt === 'r11' ? 'rgba16f' : 'rgba8';
       res.scene = makeTarget(w, h);
     }
+    R.hdr = R.fmt !== 'rgba8';
     if (!res.scene.ok) throw new Error('scene framebuffer incomplete');
-    res.bw = Math.max(1, w >> 1); res.bh = Math.max(1, h >> 1);
+    res.bw = Math.max(1, w >> 2); res.bh = Math.max(1, h >> 2); // quarter-res bloom
     res.bloomA = makeTarget(res.bw, res.bh);
     res.bloomB = makeTarget(res.bw, res.bh);
     if (!res.bloomA.ok || !res.bloomB.ok) { freeTarget(res.bloomA); freeTarget(res.bloomB); res.bloomA = res.bloomB = null; }
@@ -98,7 +100,10 @@ export function createWebGLRenderer(canvas, model, hooks = {}) {
   }
 
   function init() {
-    R.hdr = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+    const cbf = gl.getExtension('EXT_color_buffer_float');
+    const cbh = !cbf && gl.getExtension('EXT_color_buffer_half_float');
+    R.fmt = cbf ? 'r11' : cbh ? 'rgba16f' : 'rgba8'; // packed float halves the scene bandwidth
+    R.hdr = R.fmt !== 'rgba8';
     R.maxSize = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), 8192);
     R.timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     R.queries = []; R.gpuMs = 0;
@@ -332,11 +337,11 @@ export function createWebGLRenderer(canvas, model, hooks = {}) {
       pass(res.blur, res.bloomB, res.bw, res.bh);
       gl.bindTexture(gl.TEXTURE_2D, res.bloomA.tex);
       gl.uniform1i(res.blur.u.uTex, 0);
-      gl.uniform2f(res.blur.u.uDir, 1.6 / res.bw, 0);
+      gl.uniform2f(res.blur.u.uDir, 1.25 / res.bw, 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       pass(res.blur, res.bloomA, res.bw, res.bh);
       gl.bindTexture(gl.TEXTURE_2D, res.bloomB.tex);
-      gl.uniform2f(res.blur.u.uDir, 0, 1.6 / res.bh);
+      gl.uniform2f(res.blur.u.uDir, 0, 1.25 / res.bh);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     pass(res.comp, null, F.bufW, F.bufH);
@@ -406,6 +411,7 @@ export function createWebGLRenderer(canvas, model, hooks = {}) {
   return {
     get lost() { return R.lost; },
     get hdr() { return R.hdr; },
+    get format() { return R.fmt; },
     get error() { return R.error; },
     get gpuMs() { return R.gpuMs; },
     get maxSize() { return R.maxSize; },

@@ -99,7 +99,7 @@ vec3 decodeForm(int fi, vec4 e, int cls, float h, float t, float m, out float sz
     br = e.w;
     return p;
   } else if (fi == 1) {
-    vec3 p = (e.xyz * 2.0 - 1.0) * uScatHalf;
+    vec3 p = vec3(e.x * 2.0 - 1.0, e.y * 2.0 - 1.0, 1.0 - e.z * 2.0) * uScatHalf; // study hours recede
     p += m * 0.006 * vec3(sin(t * 0.9 + h * 31.0), sin(t * 0.7 + h * 17.0), sin(t * 0.8 + h * 23.0));
     sz = e.w;
     return p;
@@ -270,10 +270,11 @@ void main() {
   energy /= 1.0 + 0.5 * L / r;
   energy *= 1.0 + 0.5 * min(L / (6.0 * r + 1.0), 1.0);
 
-  br *= mix(0.06, 1.0, uHi[cls]);
+  br *= mix(0.1, 1.0, uHi[cls]);
   float fog = smoothstep(uFog.x, uFog.y, depth);
   br *= (1.0 - fog) * smoothstep(0.35, 1.3, depth);
   vec3 base = mix(uNeutral, uColors[cls], uColorMix);
+  base *= mix(vec3(1.0), vec3(0.74, 0.84, 1.1), smoothstep(uDof.x * 0.9, uFog.y, depth) * 0.85); // atmospheric: far = cooler
   vColor = base * (br * energy * fd * uEnergy);
   vDefocus = defocus;
   // cull sprites whose brightest pixel would be invisible: saves most of the fill of big bokeh discs

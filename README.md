@@ -158,6 +158,7 @@ frontend/         Static site served by Flask (no build step)
   js/core/        Scroll, reveal, cursor, API client, 3D stage
   js/sections/    One module per section of the page
   js/gl/          WebGL2 particle cohort and signal orb (with canvas fallbacks)
+  dev/            Stand-alone test pages for the two 3D scenes (/dev/cohort-field.html, /dev/signal-orb.html)
   vendor/         GSAP and Lenis, self-hosted (licences in vendor/THIRD_PARTY.txt)
 dataset/          Synthetic training data and a 10,000-row sample batch file
 reports/          Model card and figures

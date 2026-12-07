@@ -137,6 +137,8 @@ export function createCohortField(canvas, options = {}) {
   function fallback2D(reason) {
     if (destroyed || mode === 'canvas2d') return;
     if (reason && typeof console !== 'undefined') console.warn('[cohort-field] switching to canvas2d:', reason);
+    lostPending = false;
+    clearTimeout(lostTimer);
     if (renderer) { try { renderer.destroy(); } catch (e) { /* ignore */ } }
     renderer = createCanvas2DRenderer(canvas, model); // works only if the canvas never had a GL context
     if (!renderer && canvas.parentNode) {
@@ -248,7 +250,7 @@ export function createCohortField(canvas, options = {}) {
     // progress: timed tween, else critically damped spring towards the scrub target
     if (st.tweenOn) {
       const u = clamp((tNow - st.tweenStart) / (st.tweenDur * 1000), 0, 1);
-      const val = lerp(st.tweenFrom, st.tweenTo, easeInOutCubic(u));
+      const val = lerp(st.tweenFrom, st.tweenTo, 0.5 - 0.5 * Math.cos(Math.PI * u)); // gentle: camera/particles add their own easing
       st.p.v = dt > 0 ? (val - st.p.x) / dt : 0;
       st.p.x = st.pTarget = val;
       if (u >= 1) { st.p.x = st.pTarget = st.tweenTo; st.p.v = 0; resolveTween(true); }
@@ -259,7 +261,7 @@ export function createCohortField(canvas, options = {}) {
     st.p.x = clamp(st.p.x, 0, NF - 1);
     if (st.jumpOn) {
       const u = clamp((tNow - st.jStart) / (st.jDur * 1000), 0, 1);
-      st.j = lerp(st.jFrom, st.jTo, easeInOutCubic(u));
+      st.j = lerp(st.jFrom, st.jTo, u); // linear: camera (smootherstep) and particles (staggered ease) shape it
       if (u >= 1) {
         st.jumpOn = false;
         if (st.jTo >= 1) { st.p.x = st.pTarget = st.jumpTarget; st.p.v = 0; resolveJump(true); }
@@ -362,21 +364,24 @@ export function createCohortField(canvas, options = {}) {
   const docHidden = () => typeof document !== 'undefined' && document.hidden;
   const loopAllowed = () => started && !destroyed && !docHidden() && ioVisible && !lostPending;
 
-  function frame(tNow) {
-    raf = 0;
-    if (!loopAllowed()) return;
-    const dtRaw = lastNow ? (tNow - lastNow) / 1000 : 1 / 60;
-    lastNow = tNow;
-    const dt = clamp(dtRaw, 0, 0.1);
+  function step(dt, tNow) {
     const dprNow = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
     if (needResize || dprNow !== lastDpr) doResize();
     update(dt, tNow);
-    if (!zero && renderer) {
+    if (!zero && renderer && !lostPending) {
       try { renderer.render(F); } catch (err) {
         if (mode === 'webgl2') fallback2D(err && err.message ? err.message : err);
         else { console.error('[cohort-field] render failed', err); renderer = null; }
       }
     }
+  }
+
+  function frame(tNow) {
+    raf = 0;
+    if (!loopAllowed()) return;
+    const dtRaw = lastNow ? (tNow - lastNow) / 1000 : 1 / 60;
+    lastNow = tNow;
+    step(clamp(dtRaw, 0, 0.1), tNow);
     if (dtRaw > 0 && dtRaw < 0.25) {
       fps = fps * 0.92 + (1 / dtRaw) * 0.08;
       frameMs = frameMs * 0.92 + dtRaw * 1000 * 0.08;
@@ -529,7 +534,7 @@ export function createCohortField(canvas, options = {}) {
     const zf = sc.eye[2] >= 0 ? h : -h, xs = sc.eye[0] >= 0 ? h : -h;
     const scatter = {
       origin: pt(1, -h, -h, zf), xAxisEnd: pt(1, h, -h, zf), yAxisEnd: pt(1, -h, h, zf),
-      zAxisStart: pt(1, xs, -h, -h), zAxisEnd: pt(1, xs, -h, h),
+      zAxisStart: pt(1, xs, -h, h), zAxisEnd: pt(1, xs, -h, -h), // low -> high study hours
       xRange: co.attRange.slice(), yRange: co.prevRange.slice(), zRange: [co.shRange[0] / 10, co.shRange[1] / 10],
       fields: ['attendance', 'previous_marks', 'study_hours'],
     };
@@ -561,6 +566,14 @@ export function createCohortField(canvas, options = {}) {
     return { scatter, clusters, columns, focus };
   }
 
+  // Advance by `ms` and render one frame synchronously (tests, offline capture, paused pages).
+  function tick(ms) {
+    if (destroyed) return;
+    const d = Number.isFinite(+ms) && +ms >= 0 ? +ms : 1000 / 60;
+    step(Math.min(d, 100) / 1000, now());
+    if (field.onFrame) { info.fps = Math.round(fps); info.time = st.time; try { field.onFrame(info); } catch (e) { console.error(e); } }
+  }
+
   function start() { if (destroyed) return; started = true; updateRunning(); }
   function stop() { started = false; haltLoop(); }
   function resize() { if (destroyed) return; doResize(); requestDraw(); }
@@ -590,10 +603,10 @@ export function createCohortField(canvas, options = {}) {
     get mode() { return mode; },
     onFrame: null,
     setProgress, setFormation, setColorMix, setHighlight, setFocus, setPointer, setIntensity, setOffset,
-    getAnchors, resize, start, stop, destroy,
+    getAnchors, resize, start, stop, destroy, tick,
     get debug() {
       return {
-        mode, level, scale: QUALITY[level].scale, bloom: F.bloom > 0, hdr: !!(renderer && renderer.hdr),
+        mode, level, scale: QUALITY[level].scale, progress: info.progress, time: st.time, bloom: F.bloom > 0, hdr: !!(renderer && renderer.hdr), format: renderer && renderer.format ? renderer.format : '2d',
         bufW: F.bufW, bufH: F.bufH, cssW: cssSize.w, cssH: cssSize.h, dpr: cssSize.dpr,
         fps: Math.round(fps), frameMs: Math.round(frameMs * 10) / 10, gpuMs: renderer && renderer.gpuMs ? Math.round(renderer.gpuMs * 100) / 100 : null,
         error: renderer && renderer.error ? renderer.error : '', count: co.n, classCounts: co.counts.slice(), reduced,

@@ -234,6 +234,7 @@ export function initPredict(stage) {
     riskBadge.textContent = result.risk_level || RISK_LABEL[predicted] || '';
     idTag.textContent = result.prediction_id ? `Saved · #${result.prediction_id}` : '';
 
+    classWord.style.setProperty('--len', String(Math.max(3, predicted.length))); // CSS sizes the word to fit one line
     if (reducedMotion) classWord.textContent = predicted;
     else {
       gsap.to(classWord, { duration: 1.1, scrambleText: { text: predicted, chars: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', speed: 0.45 } });

@@ -92,7 +92,7 @@ export async function initStage() {
     const top = (node) => node.getBoundingClientRect().top + window.scrollY;
     const wide = window.innerWidth > 960;
     const ox = wide ? 0.3 : 0;
-    const oy = wide ? 0 : 0.26;
+    const oy = wide ? 0 : 0.32;
     storyTop = top(story);
     storyLength = Math.max(1, story.offsetHeight - vh);
     const s = (f) => storyTop + f * storyLength;
@@ -103,7 +103,8 @@ export async function initStage() {
 
     stage.tracks = {
       progress: [[s(0.12), 0], [s(0.3), 1], [s(0.4), 1], [s(0.58), 2], [s(0.68), 2], [s(0.84), 3], [pTop - vh, 3], [pTop - vh * 0.25, 4]],
-      colorMix: [[s(0.4), 0], [s(0.55), 1]],
+      // Outcome colours arrive once the cube has formed: that is when the lean shows.
+      colorMix: [[s(0.29), 0], [s(0.4), 1]],
       intensity: [[0, 1], [pTop - vh, 1], [pTop - vh * 0.2, 0.55], [simTop - vh * 0.7, 0.55], [simTop - vh * 0.1, 0.2], [tTop - vh, 0.16], [tTop - vh * 0.2, 0.5], [end, 0.75]],
       ox: [[0, ox], [pTop - vh, ox], [pTop - vh * 0.25, 0]],
       oy: [[0, oy], [pTop - vh, oy], [pTop - vh * 0.25, 0]],

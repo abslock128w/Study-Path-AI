@@ -50,14 +50,16 @@ function mount() {
   canvas.style.height = `${px}px`;
   old.replaceWith(canvas);
 
+  const params = new URLSearchParams(location.search);
   orb = createSignalOrb(canvas, {
     colors: COLORS,
     maxDpr: 2,
     reducedMotion: ui.reduced.checked,
     cursor: true,
     forceFallback: ui.fallback.checked,
-    // ?dpr=2 forces the device-pixel ratio (to measure DPR 2 on a DPR 1 screen)
-    pixelRatio: Number(new URLSearchParams(location.search).get('dpr')) || undefined,
+    // dev-only overrides: ?dpr=2 forces the pixel ratio, ?aa=0|1 forces MSAA
+    pixelRatio: Number(params.get('dpr')) || undefined,
+    antialias: params.has('aa') ? params.get('aa') !== '0' : undefined,
   });
   orb.onFrame = onFrame;
   if (state === 'result' && current) orb.setPrediction(current, { impact: 0 });

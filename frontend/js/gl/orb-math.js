@@ -120,7 +120,7 @@ export function quatPreRotate(q, ax, ay, az, angle) {
   q[1] = rw * qy - rx * qz + ry * qw + rz * qx;
   q[2] = rw * qz + rx * qy - ry * qx + rz * qw;
   q[3] = rw * qw - rx * qx - ry * qy - rz * qz;
-  const n = 1 / Math.hypot(q[0], q[1], q[2], q[3]);
+  const n = 1 / Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
   q[0] *= n; q[1] *= n; q[2] *= n; q[3] *= n;
   return q;
 }

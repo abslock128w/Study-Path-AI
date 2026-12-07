@@ -95,7 +95,7 @@ export function createCanvas2DRenderer(canvas, model) {
       const r0 = cam.sizeScale * size / depth;
       const r = Math.max(minR, Math.min(r0 * 2.6, F.maxPx));
       const energy = Math.min(1, (r0 * 2.6 * r0 * 2.6) / (r * r));
-      const a = bright * energy * fog * (0.06 + 0.94 * F.hi[cls]) * layerAlpha * F.intensity * 0.8;
+      const a = bright * energy * fog * (0.1 + 0.9 * F.hi[cls]) * layerAlpha * F.intensity * 0.6;
       if (a < 0.01) continue;
       const cr = F.neutral[0] + (F.colors[cls * 3] - F.neutral[0]) * cm;
       const cg = F.neutral[1] + (F.colors[cls * 3 + 1] - F.neutral[1]) * cm;

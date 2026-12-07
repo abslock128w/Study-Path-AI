@@ -881,6 +881,7 @@ main,
 }
 
 .readout__copy {
+  container-type: inline-size;
   display: grid;
   gap: clamp(10px, 1.4vw, 22px);
 }
@@ -941,10 +942,12 @@ main,
 
 .readout__class {
   margin: 0 0 0.1em -0.03em;
-  font-size: clamp(3.4rem, 1rem + 7.6vw, 9rem);
+  /* Sized from its own column and its letter count (--len, set in predict.js)
+     so every outcome, including EXCELLENT, fits on one line. */
+  font-size: min(clamp(3.4rem, 1rem + 7.6vw, 9rem), calc(180cqi / var(--len, 9)));
   color: var(--c, var(--dim));
   transition: color 0.6s;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
 .readout[data-state="idle"] .readout__class {

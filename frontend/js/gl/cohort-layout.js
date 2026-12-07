@@ -96,7 +96,7 @@ function encNebula(q, h1, h2, h3, h4, h5, h6, h7, out, o) {
     const rr = 0.08 + 1.75 * Math.pow(u, 0.62) * (0.35 + 0.65 * h1);
     const ct = h2 * 2 - 1, st = Math.sqrt(Math.max(0, 1 - ct * ct)), ph = h3 * TAU;
     x = rr * st * Math.cos(ph); y = rr * ct * 0.52; z = rr * st * Math.sin(ph);
-    w = 1.3 - 0.4 * u;
+    w = 1.6 - 0.55 * u;
   } else if (q < 0.9) { // disc: log-spiral arms + inter-arm dust, warped into filaments
     const t = (q - 0.085) / 0.815;
     const r = Math.max(0.7, 1.35 + 8.6 * Math.pow(t, 0.9) + gauss(h1, h2) * 0.3);
@@ -248,7 +248,7 @@ const BASE_POSE = [
 ];
 const BASE_VIS = [
   // focalMul, dofNear, dofFar, fogNear, fogFar (x distance), bloom, sway
-  [1.0, 0.02, 0.0015, 1.15, 2.6, 0.55, 1.0, 0],
+  [1.0, 0.02, 0.0015, 1.15, 2.6, 0.8, 1.0, 0],
   [1.0, 0.0045, 0.0025, 1.12, 1.9, 0.35, 0.55, 0],
   [1.0, 0.007, 0.0035, 1.08, 1.85, 0.45, 0.6, 0],
   [1.0, 0.0075, 0.004, 1.12, 2.1, 0.45, 0.55, 0],
@@ -372,7 +372,7 @@ export function decodeJS(fi, e, o, cls, L, t, m, out) {
     out[3] = (0.55 + 0.45 * w) * L.formSize[0]; out[4] = w * L.formBright[0];
   } else if (fi === 1) {
     const h = L.scatHalf;
-    out[0] = (x * 2 - 1) * h; out[1] = (y * 2 - 1) * h; out[2] = (z * 2 - 1) * h;
+    out[0] = (x * 2 - 1) * h; out[1] = (y * 2 - 1) * h; out[2] = (1 - z * 2) * h;
     out[3] = w * L.formSize[1]; out[4] = L.formBright[1];
   } else if (fi === 2) {
     const b = cls * 4, R = L.clu[b + 3];
@@ -401,7 +401,7 @@ export function buildLines(co) {
   for (const [a, b] of edges) seg(E[a], E[b], 0.16);
   seg([-1, -1, 1], [1, -1, 1], 0.7);   // x axis: attendance (front bottom edge)
   seg([-1, -1, 1], [-1, 1, 1], 0.7);   // y axis: previous marks (front left edge)
-  seg([1, -1, 1], [1, -1, -1], 0.7);   // z axis: study hours (right bottom edge)
+  seg([1, -1, 1], [1, -1, -1], 0.7);   // z axis: study hours, increasing away from the viewer
   const div = (r) => clamp(Math.round((r[1] - r[0]) / 10), 2, 10);
   const nx = div(co.attRange), ny = div(co.prevRange), nz = div(co.shRange);
   for (let i = 1; i < nx; i++) {

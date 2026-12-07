@@ -279,10 +279,14 @@ void main() {
   vec3 V = normalize(uCamPos - vWorld);
   vec3 o = normalize(vObj);
   float resolved = uMat4.x;
+  // geometric facing, used for analytic silhouette anti-aliasing when the
+  // canvas has no MSAA (high-DPR screens)
+  float NdVg = dot(N, V);
+  float silW = fwidth(NdVg);
 
   // fragment-stage micro detail (bump from an extra noise octave)
   vec3 gd;
-  float nd = snoiseG(o * uMat2.y + vec3(0.35, -0.5, 0.42) * uTimes.x, gd);
+  float nd = snoiseG(o * uMat2.y + vec3(0.35, -0.5, 0.4) * uTimes.x, gd);
   vec3 gw = uRot * (gd * (uMat2.x * uMat2.y));
   gw -= dot(gw, N) * N;
   N = normalize(N - gw);
@@ -380,6 +384,7 @@ void main() {
 
   float alpha = mix(uMat2.w, 1.0, sat(pow(facing, 1.2) * 1.3));
   alpha = max(alpha, sat(max3(L) * 0.8));
+  if (uMat4.w > 0.5) alpha *= sat(NdVg / max(silW * 1.2, 1e-4));
   float edge = edgeFade(gl_FragCoord.xy, uViewport);
 
   if (uPass.x > 0.5) {
@@ -553,8 +558,10 @@ void main() {
   float t = uPart.x;
   float inc = (aSeed.y - 0.5) * 2.6;
   float node = aSeed.z * 6.28318530718;
-  float dir = aSeed.x > 0.5 ? 1.0 : -0.85;
-  float ang = aSeed.w * 43.98 + uPart2.z * (0.45 + 0.55 * aSeed.w) * dir;
+  // orbit speeds are quantised to {0.5, 0.75, 1} so the orbit clock can wrap
+  // (at 4000 pi) without any particle jumping
+  float dir = aSeed.x > 0.5 ? 1.0 : -1.0;
+  float ang = aSeed.w * 43.98 + uPart2.z * (0.5 + 0.25 * floor(aSeed.w * 2.999)) * dir;
   float r = mix(uPart2.x, uPart2.y, aSeed.x);
   float life = fract(t * (0.22 + 0.35 * aSeed.y) + aSeed.z * 3.0);
   r += uPart.y * life * 1.0;
