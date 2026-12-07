@@ -2019,6 +2019,12 @@ main,
   }
 }
 
+@media (max-width: 520px) {
+  .nav .status {
+    display: none;
+  }
+}
+
 /* Pipeline falls back to a native horizontal swipe when it is not pinned */
 .pipeline.is-native .pipeline__pin {
   position: static;
