@@ -27,6 +27,8 @@ const TRANS_CAM = [[-0.3, 0.15, -0.02], [0.18, 0.3, 0.06], [0.15, -0.25, 0.08], 
 const JUMP_CAM = [0.25, 0.0, 0.08];
 const TRANS_ARC = [[0.35, 0.15, 0.18, 0.5], [0.5, 0.2, 0.08, 0.6], [0.2, 0.6, 0.05, 0.45], [0.55, -0.1, 0.06, 0.75]];
 const JUMP_ARC = [0.4, 0.3, 0.15, 0.65];
+// Cursor wake: sample 0 is the live cursor, the rest are dropped along its path and fade out.
+const TRAIL = 8, TRAIL_RADIUS = 0.23, TRAIL_FADE = 0.6, TRAIL_STEP = 0.07;
 const DEFAULT_COLORS = { low: '#ff5a4f', average: '#ffb238', good: '#35e0d0', excellent: '#c8ff4d', neutral: '#cfd6e4', focus: '#ffffff' };
 
 function makeCam() {
@@ -81,7 +83,7 @@ export function createCohortField(canvas, options = {}) {
     arc: new Float32Array(4), arcC: new Float32Array(JUMP_ARC), streak: 0, maxStreak: 64,
     cam: makeCam(), prevVP: new Float32Array(16), statCams: [makeCam(), makeCam(), makeCam(), makeCam(), makeCam()],
     shift: new Float32Array(2), shiftPrev: new Float32Array(2), pageOff: new Float32Array(2),
-    pointer: new Float32Array(4), minPx: 1, maxPx: 64, near: NEAR,
+    trail: new Float32Array(TRAIL * 4), trailV: new Float32Array(TRAIL * 2), minPx: 1, maxPx: 64, near: NEAR,
     colors: new Float32Array(12), neutral: new Float32Array(3), focusColor: new Float32Array(3), lineColor: new Float32Array(3),
     colorMix: 1, hi: new Float32Array([1, 1, 1, 1]), intensity: 1, bloom: 0,
     setW: new Float32Array(2), reflect: false,
@@ -106,6 +108,7 @@ export function createCohortField(canvas, options = {}) {
     hi: new Float32Array([1, 1, 1, 1]), hiT: new Float32Array([1, 1, 1, 1]),
     offX: { x: 0, v: 0 }, offY: { x: 0, v: 0 }, offTX: 0, offTY: 0,
     ptrActive: false, ptrX: 0, ptrY: 0, ptrTX: 0, ptrTY: 0, ptrS: 0,
+    pfX: 0, pfY: 0, pfOn: false, wakeX: 0, wakeY: 0, wakeNext: 1,
     focusOn: false, focusAlpha: 0, focusAlphaT: 0, fEnc: new Float32Array(20), fCls: 0, fTrans: 1, fFrom: new Float32Array(3),
     time: 0, streamT: 0,
   };
@@ -277,6 +280,7 @@ export function createCohortField(canvas, options = {}) {
     const pAct = st.ptrActive && !reduced && !coarse;
     st.ptrS = damp(st.ptrS, pAct ? 1 : 0, 3.5, dt);
     if (pAct) { st.ptrX = damp(st.ptrX, st.ptrTX, 6, dt); st.ptrY = damp(st.ptrY, st.ptrTY, 6, dt); }
+    updateWake(pAct, dt);
     st.focusAlpha = damp(st.focusAlpha, st.focusAlphaT, 5, dt);
     if (st.focusAlphaT === 0 && st.focusAlpha < 0.003) { st.focusOn = false; st.focusAlpha = 0; }
     if (st.fTrans < 1) st.fTrans = Math.min(1, st.fTrans + dt / 1.2);
@@ -344,7 +348,6 @@ export function createCohortField(canvas, options = {}) {
     F.time = st.time; F.timePrev = st.time - dt; F.streamT = st.streamT;
     F.colorMix = st.colorMix; F.intensity = st.intensity;
     for (let c = 0; c < 4; c++) F.hi[c] = st.hi[c];
-    F.pointer[0] = st.ptrX; F.pointer[1] = st.ptrY; F.pointer[2] = reduced || coarse ? 0 : st.ptrS; F.pointer[3] = 0.24;
     F.focusOn = st.focusOn;
     F.focusAlpha = st.focusAlpha;
     if (st.focusOn) focusWorld(F.focusPos);
@@ -491,6 +494,38 @@ export function createCohortField(canvas, options = {}) {
     st.offTY = Number.isFinite(y) ? clamp(y, -2, 2) : 0;
     if (!loopAllowed()) { st.offX.x = st.offTX; st.offY.x = st.offTY; st.offX.v = st.offY.v = 0; update(0, now()); }
     requestDraw();
+  }
+
+  // The cursor pushes particles aside. The live cursor is wake sample 0; while it
+  // moves it drops further samples behind it, each remembering how fast the
+  // cursor was going, and they fade so the particles settle back.
+  function updateWake(active, dt) {
+    const T = F.trail, V = F.trailV, asp = F.aspect || 1;
+    const fade = dt > 0 ? Math.exp(-dt / TRAIL_FADE) : 1;
+    for (let i = 1; i < TRAIL; i++) T[i * 4 + 2] *= fade;
+    if (!active) {
+      st.pfOn = false;
+      T[2] = st.ptrS * 0.5; T[3] = TRAIL_RADIUS; V[0] = V[1] = 0;
+      return;
+    }
+    if (!st.pfOn) { st.pfX = st.wakeX = st.ptrTX; st.pfY = st.wakeY = st.ptrTY; st.pfOn = true; }
+    const px = st.pfX, py = st.pfY;
+    st.pfX = damp(st.pfX, st.ptrTX, 22, dt); st.pfY = damp(st.pfY, st.ptrTY, 22, dt);
+    let vx = 0, vy = 0;
+    if (dt > 0) { vx = (st.pfX - px) * asp / dt; vy = (st.pfY - py) / dt; }
+    const speed = Math.hypot(vx, vy);                       // screen heights per second
+    const k = speed > 1e-5 ? Math.min(speed, 4) * 0.03 / speed : 0;
+    T[0] = st.pfX; T[1] = st.pfY; T[3] = TRAIL_RADIUS;
+    T[2] = st.ptrS * (0.5 + Math.min(0.5, speed * 0.25));
+    V[0] = vx * k; V[1] = vy * k;
+    const mx = (st.pfX - st.wakeX) * asp, my = st.pfY - st.wakeY;
+    if (mx * mx + my * my > TRAIL_STEP * TRAIL_STEP) {
+      const i = st.wakeNext; st.wakeNext = i + 1 >= TRAIL ? 1 : i + 1;
+      T[i * 4] = st.pfX; T[i * 4 + 1] = st.pfY; T[i * 4 + 3] = TRAIL_RADIUS;
+      T[i * 4 + 2] = st.ptrS * Math.min(1, 0.45 + speed * 0.3);
+      V[i * 2] = vx * k * 1.6; V[i * 2 + 1] = vy * k * 1.6;
+      st.wakeX = st.pfX; st.wakeY = st.pfY;
+    }
   }
 
   function setPointer(x, y) {

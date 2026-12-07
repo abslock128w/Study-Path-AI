@@ -18,7 +18,8 @@ uniform vec3 uEye;
 uniform vec2 uViewport;
 uniform vec2 uShift;
 uniform vec2 uShiftPrev;
-uniform vec4 uPointer;               // ndc xy, strength, radius
+uniform vec4 uTrail[8];              // cursor wake: ndc xy, strength, radius ([0] is the live cursor)
+uniform vec2 uTrailV[8];             // cursor velocity when each wake sample was dropped (aspect-corrected ndc)
 uniform float uAspect;
 
 uniform int uMode;                   // 0 morph, 1 static layer (reduced motion)
@@ -232,12 +233,31 @@ void main() {
   vec4 c0 = uViewProj * vec4(p, 1.0);
   if (c0.w < uNear) { killVertex(); return; }
   vec2 ndc = c0.xy / c0.w + uShift;
+  // Cursor wake: every sample shoves nearby particles outwards and drags them
+  // along the direction the cursor was travelling. Samples fade over about
+  // half a second, so particles flow back in behind the cursor.
   vec2 lens = vec2(0.0);
-  if (uPointer.z > 0.001) {
-    vec2 dv = (ndc - uPointer.xy) * vec2(uAspect, 1.0);
-    float f = uPointer.z * exp(-dot(dv, dv) / (uPointer.w * uPointer.w));
-    lens = dv * vec2(1.0 / uAspect, 1.0) * f * 0.5;
-    br *= 1.0 + 0.6 * f;
+  float stir = 0.0;
+  for (int i = 0; i < 8; i++) {
+    vec4 t = uTrail[i];
+    if (t.z < 0.004) continue;
+    vec2 dv = (ndc - t.xy) * vec2(uAspect, 1.0);
+    float d2 = dot(dv, dv);
+    float f = t.z * exp(-d2 / (t.w * t.w));
+    if (f < 0.002) continue;
+    vec2 away = dv * inversesqrt(d2 + 1e-4);
+    // each particle answers a little differently, so the gap has a ragged, living edge
+    float turn = (h3 - 0.5) * 1.1;
+    away = vec2(away.x * cos(turn) - away.y * sin(turn), away.x * sin(turn) + away.y * cos(turn));
+    lens += (away * t.w * 0.62 + uTrailV[i]) * f * (0.55 + 0.9 * h2);
+    stir += f;
+  }
+  if (stir > 0.0) {
+    float len = length(lens);
+    lens *= min(1.0, 0.24 / max(len, 1e-4));          // overlapping samples must not fling particles away
+    lens *= clamp(uDof.x / c0.w, 0.55, 1.5);         // nearer particles move further: parallax
+    lens *= vec2(1.0 / uAspect, 1.0);
+    br *= 1.0 + 0.5 * min(stir, 1.0);
   }
   vec2 s0 = (ndc + lens) * 0.5 * uViewport;
 

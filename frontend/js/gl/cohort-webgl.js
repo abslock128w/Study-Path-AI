@@ -10,7 +10,7 @@ const CTX_ATTRS = {
   preserveDrawingBuffer: false, powerPreference: 'default',
 };
 
-const P_UNI = ['uViewProj', 'uPrevViewProj', 'uEye', 'uViewport', 'uShift', 'uShiftPrev', 'uPointer', 'uAspect',
+const P_UNI = ['uViewProj', 'uPrevViewProj', 'uEye', 'uViewport', 'uShift', 'uShiftPrev', 'uTrail', 'uTrailV', 'uAspect',
   'uMode', 'uCopy', 'uIdxA', 'uIdxB', 'uIdxC', 'uMix', 'uJump', 'uMixPrev', 'uJumpPrev', 'uTime', 'uTimePrev',
   'uMotion', 'uStreamT', 'uArc', 'uArcC', 'uStreak', 'uMaxStreak', 'uLayerAlpha', 'uSizeScale', 'uMinPx', 'uMaxPx',
   'uDof', 'uFog', 'uNear', 'uClu', 'uCluAxis', 'uCol', 'uFloorY', 'uScatHalf', 'uFormSize', 'uFormBright',
@@ -215,7 +215,8 @@ export function createWebGLRenderer(canvas, model, hooks = {}) {
     gl.bindVertexArray(R.res.partVao);
     gl.uniform2f(u.uViewport, F.bufW, F.bufH);
     gl.uniform1f(u.uAspect, F.aspect);
-    gl.uniform4fv(u.uPointer, F.pointer);
+    gl.uniform4fv(u.uTrail, F.trail);
+    gl.uniform2fv(u.uTrailV, F.trailV);
     gl.uniform1f(u.uTime, F.time);
     gl.uniform1f(u.uTimePrev, F.timePrev);
     gl.uniform1f(u.uMotion, F.motion);
