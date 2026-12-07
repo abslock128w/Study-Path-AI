@@ -105,8 +105,9 @@ Marks rules. Each subject has its own maxima `cie_max` / `see_max` from the cata
 `total` is a **percentage**: `(cie + see) / (cie_max + see_max) x 100` (which is simply `cie + see` for 50 + 50).
 `see` may be empty (subject without a semester-end exam): then `total = cie / cie_max x 100` and only the CIE
 minimum applies. Pass rules are one small table in `backend/catalogue.py` keyed by scheme
-(minimum CIE %, minimum SEE %, minimum total %); unlisted schemes use the 2022 values: CIE >= 40 % (20/50),
-SEE >= 36 % (18/50), total >= 40 %. `result` is `"pass"` or `"fail"`.
+(minimum CIE %, minimum SEE %, minimum total %), taken from VTU's regulations (cited in `data/vtu/SOURCES.md`):
+2022 and 2018: CIE >= 40 %, SEE >= 35 %, total >= 40 %; 2025 and 2021: CIE >= 40 %, SEE >= 36 % (18/50),
+total >= 40 %. Unlisted schemes use the 2022 values. `result` is `"pass"` or `"fail"`.
 
 Subject areas (fixed list; a subject has 1 or 2): `mathematics`, `programming`, `ai_data`, `systems`, `theory`,
 `electronics`, `electrical`, `mechanical`, `civil`, `science`, `language`, `management`, `project`.

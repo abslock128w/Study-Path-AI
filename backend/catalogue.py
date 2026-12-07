@@ -40,11 +40,20 @@ _BRANCH = re.compile(r"^[A-Z0-9]{1,16}$")
 CATALOGUE_HASH_KEY = "catalogue_subjects_sha256"
 
 # Pass rules per scheme: minimum CIE %, minimum SEE %, minimum total %.
-# The 2022 values are those of the contract (CIE 20/50, SEE 18/50, total 40/100).
-# Schemes not listed use DEFAULT_PASS_RULE.
-DEFAULT_PASS_RULE = (40.0, 36.0, 40.0)
+# Taken from VTU's regulations for each scheme (quoted and cited in
+# data/vtu/SOURCES.md):
+#   2025  CIE 20/50, SEE 18/50, total 40/100   (25OB11.1, 25OB12.0)
+#   2022  CIE 20/50, SEE 35 % (17.5/50), total 40/100   (22OB 6.3)
+#   2021  CIE 20/50, SEE 18/50, total 40/100   (21OB9.9, 21OB10.1)
+#   2018  CIE 16/40, SEE 35 % (21/60), total 40/100   (18OB8.1, 18OB8.9)
+# These are the theory-course rules. The stricter minimums some schemes set for
+# practicals and projects are not modelled. Schemes not listed use DEFAULT_PASS_RULE.
+DEFAULT_PASS_RULE = (40.0, 35.0, 40.0)
 PASS_RULES = {
-    "2022": DEFAULT_PASS_RULE,
+    "2025": (40.0, 36.0, 40.0),
+    "2022": (40.0, 35.0, 40.0),
+    "2021": (40.0, 36.0, 40.0),
+    "2018": (40.0, 35.0, 40.0),
 }
 
 

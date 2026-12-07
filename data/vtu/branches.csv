@@ -1,0 +1,191 @@
+scheme,code,name,stream,semesters
+2022,CSE,Computer Science & Engineering,CSE,1;2;3;4;5;6;7;8
+2022,ISE,Information Science & Engineering,CSE,1;2;3;4;5;6;7;8
+2022,AIML,Artificial Intelligence and Machine Learning,CSE,1;2;3;4;5;6;7;8
+2022,AIDS,Artificial Intelligence & Data Science,CSE,1;2;3;4;5;6;7;8
+2022,CSDS,CSE (Data Science),CSE,1;2;3;4;5;6;7;8
+2022,CSAIML,CSE (Artificial Intelligence & Machine Learning),CSE,1;2;3;4;5;6;7;8
+2022,CSAI,CSE (Artificial Intelligence),CSE,1;2;3;4;5;6;7;8
+2022,CSCY,CSE (Cyber Security),CSE,1;2;3;4;5;6;7;8
+2022,CSIOT,Computer Science & Engineering (IoT),CSE,1;2;3;4;5;6;7;8
+2022,CSICB,CSE (IoT & Cyber Security including Block Chain Technology),CSE,1;2;3;4;5;6;7;8
+2022,DS,Data Science,CSE,1;2;3;4;5;6;7;8
+2022,CS,Computer Science,CSE,1;2;3;4;5;6;7;8
+2022,COMPE,Computer Engineering,CSE,1;2;3;4;5;6;7;8
+2022,CCE,Computer & Communication Engineering,CSE,1;2;3;4;5;6;7;8
+2022,CSBS,Computer Science & Business System,CSE,1;2;3;4;5;6;7;8
+2022,CSDG,Computer Science & Design,CSE,1;2;3;4;5;6;7;8
+2022,BT,Biotechnology,CSE,1;2;3;4;5;6;7;8
+2022,CST,Computer Science & Technology,CSE,1;2;3;4;5;6;7;8
+2022,CYS,Cyber Security,CSE,1;2;3;4;5;6;7;8
+2022,ECE,Electronics & Communication Engineering,EEE,1;2;3;4;5;6;7;8
+2022,EEE,Electrical & Electronics Engineering,EEE,1;2;3;4;5;6;7;8
+2022,EIE,Electronics & Instrumentation Engineering,EEE,1;2;3;4;5;6;7;8
+2022,ETE,Electronics & Telecommunication Engineering,EEE,1;2;3;4;5;6;7;8
+2022,BME,Biomedical Engineering,EEE,1;2;3;4;5;6;7;8
+2022,IIOT,Industrial IoT,EEE,1;2;3;4
+2022,VLSI,Electronics Engineering (VLSI Design and Technology),EEE,1;2;3;4;5;6;7;8
+2022,ECACT,Electronics & Communication (Advanced Communication Technology),EEE,1;2;3;4
+2022,ECM,Electronics & Computer Engineering,EEE,1;2;3;4;5;6;7
+2022,MDE,Medical Electronics Engineering,EEE,1;2
+2022,TCE,Telecommunication Engineering,EEE,1;2;3;4;5;6;7;8
+2022,ME,Mechanical Engineering,ME,1;2;3;4;5;6;7;8
+2022,AE,Aeronautical Engineering,ME,1;2;3;4;5;6;7;8
+2022,ASE,Aerospace Engineering,ME,1;2;3;4;5;6;7;8
+2022,AGE,Agricultural Engineering,ME,1;2;3;4;5;6;7;8
+2022,AU,Automobile Engineering,ME,1;2;3;4;5;6;7;8
+2022,CHE,Chemical Engineering,ME,1;2;3;4;5;6;7;8
+2022,IPE,Industrial & Production Engineering,ME,1;2;3;4;5;6;7;8
+2022,IEM,Industrial Engineering & Management,ME,1;2;3;4;5;6;7;8
+2022,MRE,Marine Engineering,ME,1;2;3;4;5;6;7;8
+2022,MSM,Mechanical & Smart Manufacturing,ME,1;2;3;4;5;6;7;8
+2022,MT,Mechatronics,ME,1;2;3;4;5;6;7;8
+2022,RA,Robotics & Automation,ME,1;2;3;4;5;6;7;8
+2022,RAI,Robotics and Artificial Intelligence,ME,1;2;3;4;5;6;7;8
+2022,ST,Silk Technology,ME,1;2;3;4;5;6;7;8
+2022,TX,Textile Technology,ME,1;2;3;4;5;6;7;8
+2022,SAT,Smart Agritech,ME,1;2;3;4;5;6
+2022,AR,Automation and Robotics,ME,1;2
+2022,MSE,Manufacturing Science & Engineering,ME,1;2
+2022,PCE,Petrochem Engineering,ME,1;2
+2022,ENE,Energy Engineering,ME,1;2
+2022,CV,Civil Engineering,CIVIL,1;2;3;4;5;6;7;8
+2022,MIN,Mining Engineering,CIVIL,1;2;3;4;5;6;7;8
+2022,CCT,Ceramics and Cement Technology,CIVIL,1;2
+2022,CTM,Construction Technology & Management,CIVIL,1;2
+2022,ENV,Environmental Engineering,CIVIL,1;2
+2025,CSE,Computer Science & Engineering,CSE,1;2;3;4;5;6;7;8
+2025,ISE,Information Science & Engineering,CSE,1;2;3;4;5;6;7;8
+2025,AIML,Artificial Intelligence and Machine Learning,CSE,1;2;3;4;5;6;7;8
+2025,AIDS,Artificial Intelligence & Data Science,CSE,1;2;3;4;5;6;7;8
+2025,CSDS,CSE (Data Science),CSE,1;2;3;4;5;6;7;8
+2025,CSAIML,CSE (Artificial Intelligence & Machine Learning),CSE,1;2;3;4;5;6;7;8
+2025,CSAI,CSE (Artificial Intelligence),CSE,1;2;3;4;5;6;7;8
+2025,CSAIDS,CSE (Artificial Intelligence & Data Science),CSE,1;2;3;4;5;6;7;8
+2025,CSCY,CSE (Cyber Security),CSE,1;2;3;4;5;6;7;8
+2025,CSIOT,Computer Science & Engineering (IoT),CSE,1;2;3;4;5;6;7;8
+2025,CSICB,CSE (IoT & Cyber Security including Block Chain Technology),CSE,1;2;3;4;5;6;7;8
+2025,DS,Data Science,CSE,1;2;3;4;5;6;7;8
+2025,CS,Computer Science,CSE,1;2;3;4;5;6;7;8
+2025,CST,Computer Science and Technology,CSE,1;2;3;4;5;6;7;8
+2025,COMPE,Computer Engineering,CSE,1;2;3;4;5;6;7;8
+2025,CCE,Computer & Communication Engineering,CSE,1;2;3;4;5;6;7;8
+2025,CSBS,Computer Science & Business System,CSE,1;2;3;4;5;6;7;8
+2025,CSDG,Computer Science & Design,CSE,1;2;3;4;5;6;7;8
+2025,BT,Biotechnology,CSE,1;2;3;4
+2025,ECE,Electronics & Communication Engineering,EEE,1;2;3;4
+2025,EEE,Electrical & Electronics Engineering,EEE,1;2;3;4
+2025,EIE,Electronics & Instrumentation Engineering,EEE,1;2;3;4
+2025,ETE,Electronics & Telecommunication Engineering,EEE,1;2;3;4;5;6;7;8
+2025,BME,Biomedical Engineering,EEE,1;2;3;4
+2025,IIOT,Industrial IoT,EEE,1;2;3;4
+2025,MDE,Medical Electronics Engineering,EEE,1;2;3;4
+2025,VLSI,Electronics Engineering (VLSI Design and Technology),EEE,1;2;3;4
+2025,ECACT,Electronics & Communication (Advanced Communication Technology),EEE,1;2;3;4
+2025,ECM,Electronics & Computer Engineering,EEE,1;2;3;4
+2025,ME,Mechanical Engineering,ME,1;2;3;4
+2025,AE,Aeronautical Engineering,ME,1;2;3;4
+2025,ASE,Aerospace Engineering,ME,1;2;3;4
+2025,AU,Automobile Engineering,ME,1;2;3;4
+2025,CHE,Chemical Engineering,ME,1;2;3;4
+2025,IPE,Industrial & Production Engineering,ME,1;2
+2025,IEM,Industrial Engineering & Management,ME,1;2
+2025,MSE,Manufacturing Science and Engineering,ME,1;2
+2025,MRE,Marine Engineering,ME,1;2;3;4
+2025,MSM,Mechanical & Smart Manufacturing,ME,1;2;3;4
+2025,PCE,Petrochem Engineering,ME,1;2
+2025,ST,Silk Technology,ME,1;2;3;4;5;6;7;8
+2025,TX,Textile Technology,ME,1;2;3;4;5;6;7;8
+2025,ENE,Energy Engineering,ME,1;2
+2025,AGE,Agricultural Engineering,,3;4
+2025,AR,Automation and Robotics,,3;4
+2025,MT,Mechatronics,,3;4
+2025,RA,Robotics & Automation,,3;4
+2025,RAI,Robotics and Artificial Intelligence,,3;4
+2025,SAT,Smart Agritech,,
+2025,CV,Civil Engineering,CIVIL,1;2;3;4
+2025,MIN,Mining Engineering,CIVIL,1;2;3;4
+2025,CIE,Civil & Infrastructure Engineering,CIVIL,3;4
+2021,CSE,Computer Science & Engineering,,1;2;3;4;5;6;7;8
+2021,ISE,Information Science & Engineering,,1;2;3;4;5;6;7;8
+2021,AIML,Artificial Intelligence and Machine Learning,,1;2;3;4;5;6;7;8
+2021,AIDS,Artificial Intelligence & Data Science,,1;2;3;4;5;6;7;8
+2021,CSDS,CSE (Data Science),,1;2;3;4;5;6;7;8
+2021,CSAIML,CSE (Artificial Intelligence & Machine Learning),,1;2;3;4;5;6;7;8
+2021,CSAI,CSE (Artificial Intelligence),,1;2;3;4;5;6;7;8
+2021,CSICB,CSE (IoT & Cyber Security including Block Chain Technology),,1;2;3;4;5;6;7;8
+2021,DS,Data Science,,1;2;3;4;5;6;7;8
+2021,CSDG,Computer Science & Design,,1;2;3;4;5;6;7;8
+2021,CSCY,CSE (Cyber Security),,1;2
+2021,CSIOT,Computer Science & Engineering (IoT),,1;2
+2021,COMPE,Computer Engineering,,1;2
+2021,CCE,Computer & Communication Engineering,,1;2
+2021,CSBS,Computer Science & Business System,,1;2
+2021,BT,Biotechnology,,1;2;3;4;8
+2021,ECE,Electronics & Communication Engineering,,1;2;3;4;5;6;7;8
+2021,ETE,Electronics & Telecommunication Engineering,,1;2;3;4;5;6;7;8
+2021,EEE,Electrical & Electronics Engineering,,1;2
+2021,EIE,Electronics & Instrumentation Engineering,,1;2;3;4;5;6;7;8
+2021,BME,Biomedical Engineering,,1;2;3;4;5;6;7;8
+2021,IIOT,Industrial IoT,,1;2
+2021,MDE,Medical Electronics Engineering,,1;2
+2021,ME,Mechanical Engineering,,1;2;3;4;5;6;7;8
+2021,AE,Aeronautical Engineering,,1;2;3;4;5;6;7;8
+2021,ASE,Aerospace Engineering,,1;2;3;4;5;6;7;8
+2021,AGE,Agricultural Engineering,,1;2;3;4;5;6;7;8
+2021,AU,Automobile Engineering,,1;2;3;4;5;6;7;8
+2021,CHE,Chemical Engineering,,1;2;3;4;5;6;7;8
+2021,IPE,Industrial & Production Engineering,,1;2;3;4;5;6;7;8
+2021,IEM,Industrial Engineering & Management,,1;2;3;4;5;6;7;8
+2021,MRE,Marine Engineering,,1;2
+2021,MSM,Mechanical & Smart Manufacturing,,1;2;3;4;5;6;7;8
+2021,MT,Mechatronics,,1;2;3;4;7;8
+2021,RA,Robotics & Automation,,1;2;3;4;5;6;7;8
+2021,RAI,Robotics and Artificial Intelligence,,1;2;3;4;5;6;7;8
+2021,AR,Automation and Robotics,,1;2
+2021,ST,Silk Technology,,1;2;3;4;5;6;7;8
+2021,TX,Textile Technology,,1;2;3;4;5;6;7;8
+2021,MSE,Manufacturing Science & Engineering,,1;2
+2021,PCE,Petrochem Engineering,,1;2
+2021,NT,Nano Technology,,1;2
+2021,CV,Civil Engineering,,1;2;3;4;5;6;7;8
+2021,MIN,Mining Engineering,,1;2;3;4;5;6;7;8
+2021,CTM,Construction Technology & Management,,1;2
+2021,ENV,Environmental Engineering,,1;2
+2021,CCT,Ceramics and Cement Technology,,1;2
+2018,CSE,Computer Science & Engineering,,1;2;3;4;5;6;7;8
+2018,ISE,Information Science & Engineering,,1;2;3;4;5;6;7;8
+2018,AIML,Artificial Intelligence and Machine Learning,,1;2;3;4;5;6;7;8
+2018,CSAIML,CSE (Artificial Intelligence and Machine Learning),,1;2;3;4;5;6;7;8
+2018,CSAI,CSE (Artificial Intelligence),,1;2;3;4;5;6;7;8
+2018,AIDS,Artificial Intelligence and Data Science,,1;2;3;4;5;6;7;8
+2018,DS,Data Science,,1;2;3;4;5;6;8
+2018,CSDS,CSE (Data Science),,1;2;3;4;5;6;8
+2018,COMPE,Computer Engineering,,1;2;3;4
+2018,CCE,Computer and Communication Engineering,,1;2;3;4
+2018,CSICB,CSE (IoT Cyber Security with BlockChain Technology),,1;2;3;4;5;6;7;8
+2018,CSBS,"Computer Science & Business System (B.Tech, VTU campus)",,1;2;3;4;5;6;7;8
+2018,BT,Biotechnology,,1;2;3;4;5;6;7;8
+2018,ECE,Electronics & Communication Engineering,,1;2
+2018,ETE,Electronics & Telecommunication Engineering,,1;2
+2018,EIE,Electronics & Instrumentation Engineering,,1;2;3;4;5;6;7;8
+2018,BME,Biomedical Engineering,,1;2;3;4;5;6;7;8
+2018,MDE,Medical Electronics Engineering,,1;2;3;4;5;6;7;8
+2018,EEE,Electrical & Electronics Engineering,,1;2;3;4;5;6;7;8
+2018,ME,Mechanical Engineering,,1;2;3;4;5;6;7;8
+2018,AE,Aeronautical Engineering,,1;2;3;4;5;6;7;8
+2018,ASE,Aerospace Engineering,,1;2;3;4;5;6;7;8
+2018,AU,Automobile Engineering,,1;2;3;4;5;6;7;8
+2018,CHE,Chemical Engineering,,1;2;3;4;5;6;7;8
+2018,PCE,Petrochemical Engineering,,1;2;3;4;5;6;7;8
+2018,IPE,Industrial & Production Engineering,,1;2;3;4;5;6;7;8
+2018,IEM,Industrial Engineering & Management,,1;2;3;4;5;6;7;8
+2018,MSE,Manufacturing Science & Engineering,,1;2;3;4;5;6;7;8
+2018,MRE,Marine Engineering,,1;2;3;4;5;6;7;8
+2018,MT,Mechatronics,,1;2;3;4;5;6;7;8
+2018,RA,"Robotics and Automation (B.Tech, VTU campus)",,1;2;3;4;5;6;7;8
+2018,NT,Nano Technology,,1;2;3;4;5;6;7;8
+2018,ST,Silk Technology,,1;2;3;4;5;6;7;8
+2018,TX,Textile Technology,,1;2;3;4;5;6;7;8
+2018,CV,Civil Engineering,,1;2;3;4;5;6;7;8
+2018,MIN,Mining Engineering,,1;2;3;4;5;6;7;8

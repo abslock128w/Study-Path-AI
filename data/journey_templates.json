@@ -1,0 +1,856 @@
+{
+  "templates": [
+    {
+      "area": "mathematics",
+      "label": "Mathematics",
+      "title": "Rebuild your mathematics",
+      "description": "A nine-step path back to solid ground in calculus, linear algebra and probability. Go at your own pace; each step says when it is done.",
+      "steps": [
+        {
+          "title": "Find out where you stand",
+          "description": "Attempt this VTU model paper for 90 minutes without notes, then mark it honestly using your textbook. You are done when you have written down which modules you scored least in; that list guides the rest of this path. If your subject is a different maths paper, use its model paper from the VTU model question paper page instead.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/BMATS101.pdf",
+          "resource_label": "VTU model question paper: Mathematics-I for CSE stream (BMATS101), PDF"
+        },
+        {
+          "title": "Relearn the calculus basics",
+          "description": "Read the notes for the topics on your weak list, slowly, and work through the solved examples with a pen. You are done when you can explain each idea in your own words in two or three lines.",
+          "kind": "read",
+          "resource_url": "https://tutorial.math.lamar.edu/Classes/CalcI/CalcI.aspx",
+          "resource_label": "Paul's Online Math Notes: Calculus I notes (Lamar University)"
+        },
+        {
+          "title": "Watch linear algebra explained",
+          "description": "Watch the lectures on matrices, rank, systems of equations and eigenvalues, one per sitting, and pause to copy each worked example. You are done when you have notes for every linear algebra topic on your weak list.",
+          "kind": "watch",
+          "resource_url": "https://ocw.mit.edu/courses/18-06sc-linear-algebra-fall-2011/",
+          "resource_label": "MIT OpenCourseWare 18.06SC Linear Algebra: video lectures and recitations"
+        },
+        {
+          "title": "Practise the easy problems first",
+          "description": "Do ten practice problems from each weak calculus topic, starting with the first ones on each page. Check every answer against the worked solution. You are done when you get at least seven of ten right in each topic.",
+          "kind": "practice",
+          "resource_url": "https://tutorial.math.lamar.edu/Problems/CalcI/CalcI.aspx",
+          "resource_label": "Paul's Online Math Notes: Calculus I practice problems with solutions"
+        },
+        {
+          "title": "Work through a problem set",
+          "description": "Pick one probability and statistics problem set and solve it fully on paper before opening the solutions. You are done when you have checked every answer and redone the ones you got wrong.",
+          "kind": "assignment",
+          "resource_url": "https://ocw.mit.edu/courses/18-05-introduction-to-probability-and-statistics-spring-2022/pages/problem-sets/",
+          "resource_label": "MIT OpenCourseWare 18.05 Probability and Statistics: problem sets with solutions"
+        },
+        {
+          "title": "Try a short timed test",
+          "description": "Choose one past linear algebra exam and give yourself 50 minutes. Mark it with the posted solutions. You are done when you have scored it and noted the questions that still trip you up.",
+          "kind": "quiz",
+          "resource_url": "https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/pages/exams/",
+          "resource_label": "MIT OpenCourseWare 18.06 Linear Algebra (2010): past exams"
+        },
+        {
+          "title": "Meet your mentor",
+          "description": "Take your diagnosis sheet and your notes from the practice steps to your mentor. Ask about the two maths topics that still feel shaky and agree on what to finish before the full paper. You are done when you leave with a short written plan and a date for the full paper.",
+          "kind": "meet",
+          "resource_url": "",
+          "resource_label": ""
+        },
+        {
+          "title": "Sit a full paper under exam conditions",
+          "description": "Set a timer for three hours, put your phone away and attempt this paper the way you would in the real exam. Mark it afterwards. You are done when you have a score to compare with your first attempt.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/1BMATS101.pdf",
+          "resource_label": "VTU model question paper: Calculus & Linear Algebra (1BMATS101, 2025 scheme), PDF"
+        },
+        {
+          "title": "Lock in your weak spots",
+          "description": "List every question you lost marks on in the two papers. For each one, redo it without notes, then do two similar problems from these practice pages. You are done when you can solve each item on the list cleanly.",
+          "kind": "practice",
+          "resource_url": "https://tutorial.math.lamar.edu/Problems/CalcII/CalcII.aspx",
+          "resource_label": "Paul's Online Math Notes: Calculus II practice problems with solutions"
+        }
+      ]
+    },
+    {
+      "area": "programming",
+      "label": "Programming",
+      "title": "Rebuild your programming",
+      "description": "A nine-step path to writing working C programs and handling data structures with confidence. Type the code yourself; reading alone is not enough.",
+      "steps": [
+        {
+          "title": "Find out where you stand",
+          "description": "Attempt this VTU model paper for 90 minutes on paper, writing real code for the program questions. Check your answers against your textbook or by running the code. You are done when you have listed the topics you could not answer.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/1BEIT105.pdf",
+          "resource_label": "VTU model question paper: Programming in C (1BEIT105/205), PDF"
+        },
+        {
+          "title": "Watch how programs are built",
+          "description": "Watch the early CS50 lectures on C, arrays and memory, one per day. Pause and type the examples yourself. You are done when you have run every example from the lectures you watched.",
+          "kind": "watch",
+          "resource_url": "https://cs50.harvard.edu/x/",
+          "resource_label": "CS50x (Harvard): free lectures and notes"
+        },
+        {
+          "title": "Read the C topics you missed",
+          "description": "Read the tutorial pages for each topic on your weak list, such as pointers, functions, structures and files. Copy and run each example. You are done when you can change an example and predict what it will print.",
+          "kind": "read",
+          "resource_url": "https://www.geeksforgeeks.org/c/c-programming-language/",
+          "resource_label": "GeeksforGeeks: C programming tutorial"
+        },
+        {
+          "title": "Do short exercises",
+          "description": "Work through the short exercises for each weak topic. They are small and quick, so do several in one sitting. You are done when you can finish a topic's exercises without looking back at the tutorial.",
+          "kind": "practice",
+          "resource_url": "https://www.w3schools.com/c/c_exercises.php",
+          "resource_label": "W3Schools: C exercises"
+        },
+        {
+          "title": "Check yourself with a quiz",
+          "description": "Take the C quiz in one go without notes. Look up each question you miss and write one line on why the right answer is right. You are done when you score at least 18 out of 25.",
+          "kind": "quiz",
+          "resource_url": "https://www.w3schools.com/c/c_quiz.php",
+          "resource_label": "W3Schools: C quiz"
+        },
+        {
+          "title": "Solve a full programming problem",
+          "description": "Pick one early CS50 problem set and solve it from scratch, testing as you go. It is fine to take several days. You are done when your program runs correctly on all the examples in the problem statement.",
+          "kind": "assignment",
+          "resource_url": "https://cs50.harvard.edu/x/psets/",
+          "resource_label": "CS50x (Harvard): problem sets"
+        },
+        {
+          "title": "Meet your mentor",
+          "description": "Take your diagnosis sheet and your notes from the practice steps to your mentor. Ask about the two programming topics that still feel shaky and agree on what to finish before the full paper. You are done when you leave with a short written plan and a date for the full paper.",
+          "kind": "meet",
+          "resource_url": "",
+          "resource_label": ""
+        },
+        {
+          "title": "Sit a full paper under exam conditions",
+          "description": "Set a three-hour timer and attempt this paper on paper, as in the real exam. Then type in and run your program answers to check them. You are done when you have a score and a list of the questions you lost marks on.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/BCS304.pdf",
+          "resource_label": "VTU model question paper: Data Structures and Applications (BCS304), PDF"
+        },
+        {
+          "title": "Lock in your weak spots",
+          "description": "For each data structure you struggled with, read its page and write the stack, queue, list or tree code again from memory. You are done when each one compiles and passes your own small test.",
+          "kind": "practice",
+          "resource_url": "https://www.geeksforgeeks.org/dsa/dsa-tutorial-learn-data-structures-and-algorithms/",
+          "resource_label": "GeeksforGeeks: data structures and algorithms tutorial"
+        }
+      ]
+    },
+    {
+      "area": "ai_data",
+      "label": "AI & Data",
+      "title": "Rebuild your AI and data skills",
+      "description": "A nine-step path through the core ideas of AI, machine learning and databases. You will practise SQL and simple models, not just read about them.",
+      "steps": [
+        {
+          "title": "Find out where you stand",
+          "description": "Attempt this VTU model paper for 90 minutes without notes. Mark it with your textbook. You are done when you have listed the modules where you lost the most marks. If your subject is ML or data science, use its model paper from the VTU model question paper page instead.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/BAD402.pdf",
+          "resource_label": "VTU model question paper: Artificial Intelligence (BAD402), PDF"
+        },
+        {
+          "title": "Read the database basics",
+          "description": "Read the tutorial sections on the ER model, the relational model, keys, normalisation and transactions. Write a one-line summary of each. You are done when you can draw a small ER diagram for a college library.",
+          "kind": "read",
+          "resource_url": "https://www.geeksforgeeks.org/dbms/dbms/",
+          "resource_label": "GeeksforGeeks: DBMS tutorial"
+        },
+        {
+          "title": "Watch how AI search and learning work",
+          "description": "Watch the lectures on search, knowledge and learning, one per sitting, and take notes on each algorithm. You are done when you can explain breadth-first search, A* search and a simple classifier in your own words.",
+          "kind": "watch",
+          "resource_url": "https://cs50.harvard.edu/ai/",
+          "resource_label": "CS50's Introduction to Artificial Intelligence with Python (Harvard)"
+        },
+        {
+          "title": "Practise SQL step by step",
+          "description": "Do the interactive SQL lessons in order, typing every query yourself. You are done when you can finish a lesson's exercises without checking the solution.",
+          "kind": "practice",
+          "resource_url": "https://sqlbolt.com/",
+          "resource_label": "SQLBolt: interactive SQL lessons"
+        },
+        {
+          "title": "Practise machine learning ideas",
+          "description": "Work through the linear regression, logistic regression and classification modules, including the hands-on exercises. You are done when you can explain overfitting and how a model is evaluated.",
+          "kind": "practice",
+          "resource_url": "https://developers.google.com/machine-learning/crash-course",
+          "resource_label": "Google Machine Learning Crash Course"
+        },
+        {
+          "title": "Do a full problem set",
+          "description": "Pick one problem set and work it out on paper. Take your time. You are done when you have a complete answer for each part and have checked the parts you were unsure of with your mentor or a classmate.",
+          "kind": "assignment",
+          "resource_url": "https://ocw.mit.edu/courses/6-034-artificial-intelligence-fall-2010/pages/assignments/",
+          "resource_label": "MIT OpenCourseWare 6.034 Artificial Intelligence: assignments"
+        },
+        {
+          "title": "Meet your mentor",
+          "description": "Take your diagnosis sheet and your notes from the practice steps to your mentor. Ask about the two AI and data topics that still feel shaky and agree on what to finish before the full paper. You are done when you leave with a short written plan and a date for the full paper.",
+          "kind": "meet",
+          "resource_url": "",
+          "resource_label": ""
+        },
+        {
+          "title": "Sit a full paper under exam conditions",
+          "description": "Set a three-hour timer and attempt this paper as in the real exam. Write the SQL queries by hand. You are done when you have marked it and compared it with your first paper.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/BCS403.pdf",
+          "resource_label": "VTU model question paper: Database Management System (BCS403), PDF"
+        },
+        {
+          "title": "Lock in your weak spots",
+          "description": "Redo every question you lost marks on. For SQL, practise on the matching tutorial section and take its short quiz. You are done when you pass the quizzes for your weak SQL topics.",
+          "kind": "practice",
+          "resource_url": "https://sqlzoo.net/wiki/SQL_Tutorial",
+          "resource_label": "SQLZoo: SQL tutorial and quizzes"
+        }
+      ]
+    },
+    {
+      "area": "systems",
+      "label": "Systems",
+      "title": "Rebuild your systems knowledge",
+      "description": "A nine-step path through operating systems, networks and how computers run programs. Simulators and worked problems make the ideas concrete.",
+      "steps": [
+        {
+          "title": "Find out where you stand",
+          "description": "Attempt this VTU model paper for 90 minutes without notes and mark it with your textbook. You are done when you have listed your weakest modules. For computer organisation, microcontrollers or cloud, use that subject's paper from the VTU model question paper page instead.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/BCS303.pdf",
+          "resource_label": "VTU model question paper: Operating Systems (BCS303), PDF"
+        },
+        {
+          "title": "Read the operating system basics",
+          "description": "Read the free book chapters on processes, CPU scheduling, memory and concurrency that match your weak list. You are done when you can explain each idea with a small example.",
+          "kind": "read",
+          "resource_url": "https://pages.cs.wisc.edu/~remzi/OSTEP/",
+          "resource_label": "Operating Systems: Three Easy Pieces (free online book)"
+        },
+        {
+          "title": "Watch how networks work",
+          "description": "Watch the lectures on the network layers, TCP/IP, routing and addressing, one per sitting. You are done when you can explain what happens, layer by layer, when you open a web page.",
+          "kind": "watch",
+          "resource_url": "https://nptel.ac.in/courses/106105183",
+          "resource_label": "NPTEL: Computer Networks and Internet Protocol (IIT Kharagpur)"
+        },
+        {
+          "title": "Practise with simulators",
+          "description": "Use the book's homework simulators for scheduling and memory. Predict each answer first, then check it with the simulator. You are done when your predictions match for three runs in a row.",
+          "kind": "practice",
+          "resource_url": "https://pages.cs.wisc.edu/~remzi/OSTEP/Homework/homework.html",
+          "resource_label": "OSTEP homework simulators"
+        },
+        {
+          "title": "Solve networking problems",
+          "description": "Work through the interactive problems on delay, subnetting, TCP and routing. Try each one before showing the solution, and generate a new version if you get it wrong. You are done when you can solve two versions of each in a row.",
+          "kind": "assignment",
+          "resource_url": "https://gaia.cs.umass.edu/kurose_ross/interactive/",
+          "resource_label": "Kurose & Ross: interactive networking problems"
+        },
+        {
+          "title": "Check yourself with topic quizzes",
+          "description": "Take the quizzes on scheduling, synchronisation, deadlock and memory management linked from this tutorial. You are done when you score at least 70% on each quiz for a weak topic.",
+          "kind": "quiz",
+          "resource_url": "https://www.geeksforgeeks.org/operating-systems/operating-systems/",
+          "resource_label": "GeeksforGeeks: operating system tutorial with topic quizzes"
+        },
+        {
+          "title": "Meet your mentor",
+          "description": "Take your diagnosis sheet and your notes from the practice steps to your mentor. Ask about the two systems topics that still feel shaky and agree on what to finish before the full paper. You are done when you leave with a short written plan and a date for the full paper.",
+          "kind": "meet",
+          "resource_url": "",
+          "resource_label": ""
+        },
+        {
+          "title": "Sit a full paper under exam conditions",
+          "description": "Set a three-hour timer and attempt this paper as in the real exam, then mark it. You are done when you have a score and a list of questions to revisit.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/BCS502.pdf",
+          "resource_label": "VTU model question paper: Computer Networks (BCS502), PDF"
+        },
+        {
+          "title": "Lock in your weak spots",
+          "description": "For each question you lost marks on, read the matching tutorial page and write a short answer again from memory. You are done when you can answer each one fully without notes.",
+          "kind": "practice",
+          "resource_url": "https://www.geeksforgeeks.org/computer-networks/computer-network-tutorials/",
+          "resource_label": "GeeksforGeeks: computer network tutorial"
+        }
+      ]
+    },
+    {
+      "area": "theory",
+      "label": "Theory",
+      "title": "Rebuild your theory of computing",
+      "description": "A nine-step path through automata, formal languages and the design and analysis of algorithms. Expect to draw a lot of diagrams and trace a lot of examples by hand.",
+      "steps": [
+        {
+          "title": "Find out where you stand",
+          "description": "Attempt this VTU model paper for 90 minutes without notes and mark it with your textbook. You are done when you have listed the modules you found hardest.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/BCS401.pdf",
+          "resource_label": "VTU model question paper: Analysis and Design of Algorithms (BCS401), PDF"
+        },
+        {
+          "title": "Read the automata basics",
+          "description": "Read the sections on DFAs, NFAs, regular expressions, grammars and Turing machines. Draw each example machine yourself. You are done when you can build a DFA for a simple pattern without help.",
+          "kind": "read",
+          "resource_url": "https://www.geeksforgeeks.org/theory-of-computation/theory-of-computation-automata-tutorials/",
+          "resource_label": "GeeksforGeeks: theory of computation tutorial"
+        },
+        {
+          "title": "Watch algorithm design explained",
+          "description": "Watch the lectures on asymptotic analysis, divide and conquer, greedy algorithms, graphs and dynamic programming. Take notes on each technique. You are done when you can say which technique fits a given problem and why.",
+          "kind": "watch",
+          "resource_url": "https://nptel.ac.in/courses/106106131",
+          "resource_label": "NPTEL: Design and Analysis of Algorithms (Chennai Mathematical Institute)"
+        },
+        {
+          "title": "Trace algorithms step by step",
+          "description": "Use the visualisations to step through sorting, graph traversal and shortest-path algorithms. Predict the next step before you click. You are done when you can trace each one on paper and match the tool.",
+          "kind": "practice",
+          "resource_url": "https://visualgo.net/en",
+          "resource_label": "VisuAlgo: data structure and algorithm visualisations"
+        },
+        {
+          "title": "Work through a theory problem set",
+          "description": "Pick one problem set on finite automata or context-free languages and work it out fully on paper. You are done when you have an answer for every part and have checked the ones you are unsure of with your mentor.",
+          "kind": "assignment",
+          "resource_url": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/pages/assignments/",
+          "resource_label": "MIT OpenCourseWare 18.404J Theory of Computation: problem sets"
+        },
+        {
+          "title": "Try a past algorithms quiz",
+          "description": "Attempt one past quiz in the time given, then mark it with the posted solutions. You are done when you have scored it and written down the ideas you missed.",
+          "kind": "quiz",
+          "resource_url": "https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/pages/quizzes/",
+          "resource_label": "MIT OpenCourseWare 6.006 Introduction to Algorithms: past quizzes with solutions"
+        },
+        {
+          "title": "Meet your mentor",
+          "description": "Take your diagnosis sheet and your notes from the practice steps to your mentor. Ask about the two theory topics that still feel shaky and agree on what to finish before the full paper. You are done when you leave with a short written plan and a date for the full paper.",
+          "kind": "meet",
+          "resource_url": "",
+          "resource_label": ""
+        },
+        {
+          "title": "Sit a full paper under exam conditions",
+          "description": "Set a three-hour timer and attempt this paper as in the real exam, then mark it. You are done when you can compare your score with your first paper.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/BCS503.pdf",
+          "resource_label": "VTU model question paper: Theory of Computation (BCS503), PDF"
+        },
+        {
+          "title": "Lock in your weak spots",
+          "description": "Redo every question you lost marks on, then attempt one past exam from this page on the same topics. You are done when you can answer your weak-topic questions without notes.",
+          "kind": "quiz",
+          "resource_url": "https://ocw.mit.edu/courses/18-404j-theory-of-computation-fall-2020/pages/exams/",
+          "resource_label": "MIT OpenCourseWare 18.404J Theory of Computation: past exams"
+        }
+      ]
+    },
+    {
+      "area": "electronics",
+      "label": "Electronics",
+      "title": "Rebuild your electronics",
+      "description": "A nine-step path through analog and digital circuits, signals and communication. You will simulate circuits as well as solve them on paper.",
+      "steps": [
+        {
+          "title": "Find out where you stand",
+          "description": "Attempt this VTU model paper for 90 minutes without notes and mark it with your textbook. You are done when you have listed your weakest modules. For signals, VLSI or DSP, use that subject's paper from the VTU model question paper page instead.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/wp-content/uploads/2024/03/BEC303_set1-.pdf",
+          "resource_label": "VTU model question paper: Electronic Principles and Circuits (BEC303), PDF"
+        },
+        {
+          "title": "Watch analog circuits explained",
+          "description": "Watch the lectures on diodes, transistor biasing, amplifiers and op-amps that match your weak list. Copy each worked circuit. You are done when you can find the operating point of a simple transistor circuit.",
+          "kind": "watch",
+          "resource_url": "https://nptel.ac.in/courses/108105158",
+          "resource_label": "NPTEL: Analog Electronic Circuits (IIT Kharagpur)"
+        },
+        {
+          "title": "Watch digital circuits explained",
+          "description": "Watch the lectures on Boolean algebra, K-maps, combinational circuits, flip-flops and counters. You are done when you can simplify a four-variable function and design a small counter.",
+          "kind": "watch",
+          "resource_url": "https://nptel.ac.in/courses/108105132",
+          "resource_label": "NPTEL: Digital Electronic Circuits (IIT Kharagpur)"
+        },
+        {
+          "title": "Build circuits in a simulator",
+          "description": "Build the circuits from your notes in the simulator, such as a rectifier, an amplifier or a counter. Predict the output first, then run it. You are done when the simulation matches your prediction for three circuits.",
+          "kind": "practice",
+          "resource_url": "https://www.falstad.com/circuit/",
+          "resource_label": "Falstad circuit simulator (runs in the browser)"
+        },
+        {
+          "title": "Work through a signals problem set",
+          "description": "Pick one early problem set on signals and systems and solve it on paper before opening the solutions. You are done when you have checked and corrected every part.",
+          "kind": "assignment",
+          "resource_url": "https://ocw.mit.edu/courses/6-003-signals-and-systems-fall-2011/pages/assignments/",
+          "resource_label": "MIT OpenCourseWare 6.003 Signals and Systems: problem sets with solutions"
+        },
+        {
+          "title": "Try a past circuits exam",
+          "description": "Attempt one past circuits exam in the time given and mark it carefully. You are done when you have a score and a list of the question types that still trip you up.",
+          "kind": "quiz",
+          "resource_url": "https://ocw.mit.edu/courses/6-002-circuits-and-electronics-spring-2007/pages/exams/",
+          "resource_label": "MIT OpenCourseWare 6.002 Circuits and Electronics: past exams"
+        },
+        {
+          "title": "Meet your mentor",
+          "description": "Take your diagnosis sheet and your notes from the practice steps to your mentor. Ask about the two electronics topics that still feel shaky and agree on what to finish before the full paper. You are done when you leave with a short written plan and a date for the full paper.",
+          "kind": "meet",
+          "resource_url": "",
+          "resource_label": ""
+        },
+        {
+          "title": "Sit a full paper under exam conditions",
+          "description": "Set a three-hour timer and attempt this paper as in the real exam, then mark it. You are done when you have a score to compare with your first paper.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/BEC402.pdf",
+          "resource_label": "VTU model question paper: Principles of Communication Systems (BEC402), PDF"
+        },
+        {
+          "title": "Lock in your weak spots",
+          "description": "Redo every question you lost marks on, then attempt one more past exam on the same topics and check it with the solutions. You are done when you can solve your weak-topic questions without notes.",
+          "kind": "quiz",
+          "resource_url": "https://ocw.mit.edu/courses/6-003-signals-and-systems-fall-2011/pages/exams/",
+          "resource_label": "MIT OpenCourseWare 6.003 Signals and Systems: past exams with solutions"
+        }
+      ]
+    },
+    {
+      "area": "electrical",
+      "label": "Electrical",
+      "title": "Rebuild your electrical engineering",
+      "description": "A nine-step path through circuits, machines, power systems and control. Work every problem on paper; that is how these marks are earned.",
+      "steps": [
+        {
+          "title": "Find out where you stand",
+          "description": "Attempt this VTU model paper for 90 minutes without notes and mark it with your textbook. You are done when you have listed the modules you found hardest. For a later subject, use its paper from the VTU model question paper page instead.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/1BBEE105.pdf",
+          "resource_label": "VTU model question paper: Basic Electrical Engineering (1BBEE105), PDF"
+        },
+        {
+          "title": "Watch circuit analysis explained",
+          "description": "Watch the lectures on network theorems, AC circuits, phasors and three-phase systems that match your weak list. You are done when you can solve a simple AC circuit with phasors.",
+          "kind": "watch",
+          "resource_url": "https://nptel.ac.in/courses/108106172",
+          "resource_label": "NPTEL: Basic Electrical Circuits (IIT Madras)"
+        },
+        {
+          "title": "Watch machines explained",
+          "description": "Watch the lectures on transformers and DC machines. Draw the equivalent circuits as you go. You are done when you can explain how a transformer works and calculate its efficiency.",
+          "kind": "watch",
+          "resource_url": "https://nptel.ac.in/courses/108105155",
+          "resource_label": "NPTEL: Electrical Machines I (IIT Kharagpur)"
+        },
+        {
+          "title": "Check circuits in a simulator",
+          "description": "Build the DC and AC circuits from your notes in the simulator and compare the readings with your hand calculations. You are done when your answers match for three different circuits.",
+          "kind": "practice",
+          "resource_url": "https://www.falstad.com/circuit/",
+          "resource_label": "Falstad circuit simulator (runs in the browser)"
+        },
+        {
+          "title": "Work through a power systems problem set",
+          "description": "Pick one problem set and solve it on paper before checking. You are done when you have worked through every part and corrected your mistakes.",
+          "kind": "assignment",
+          "resource_url": "https://ocw.mit.edu/courses/6-061-introduction-to-electric-power-systems-spring-2011/pages/assignments/",
+          "resource_label": "MIT OpenCourseWare 6.061 Introduction to Electric Power Systems: problem sets"
+        },
+        {
+          "title": "Try a past control systems exam",
+          "description": "Attempt one past exam on feedback and control in the time given and mark it. You are done when you have a score and a list of topics to revisit.",
+          "kind": "quiz",
+          "resource_url": "https://ocw.mit.edu/courses/6-302-feedback-systems-spring-2007/pages/exams/",
+          "resource_label": "MIT OpenCourseWare 6.302 Feedback Systems: past exams"
+        },
+        {
+          "title": "Meet your mentor",
+          "description": "Take your diagnosis sheet and your notes from the practice steps to your mentor. Ask about the two electrical topics that still feel shaky and agree on what to finish before the full paper. You are done when you leave with a short written plan and a date for the full paper.",
+          "kind": "meet",
+          "resource_url": "",
+          "resource_label": ""
+        },
+        {
+          "title": "Sit a full paper under exam conditions",
+          "description": "Set a three-hour timer and attempt this paper as in the real exam, then mark it. You are done when you have a score to compare with your first paper.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/BEE304.pdf",
+          "resource_label": "VTU model question paper: Transformers and Generators (BEE304), PDF"
+        },
+        {
+          "title": "Lock in your weak spots",
+          "description": "Redo every question you lost marks on, then solve two similar circuit problems from these problem sets. You are done when you can solve each weak-topic question without notes.",
+          "kind": "practice",
+          "resource_url": "https://ocw.mit.edu/courses/6-002-circuits-and-electronics-spring-2007/pages/assignments/",
+          "resource_label": "MIT OpenCourseWare 6.002 Circuits and Electronics: problem sets"
+        }
+      ]
+    },
+    {
+      "area": "mechanical",
+      "label": "Mechanical",
+      "title": "Rebuild your mechanical engineering",
+      "description": "A nine-step path through thermodynamics, fluid mechanics and mechanics of materials. Most marks come from numerical problems, so practise them steadily.",
+      "steps": [
+        {
+          "title": "Find out where you stand",
+          "description": "Attempt this VTU model paper for 90 minutes without notes and mark it with your textbook. You are done when you have listed your weakest modules. For manufacturing or machine design, use that subject's paper from the VTU model question paper page instead.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/BME304.pdf",
+          "resource_label": "VTU model question paper: Basic Thermodynamics (BME304), PDF"
+        },
+        {
+          "title": "Watch thermodynamics explained",
+          "description": "Watch the lectures on systems, the first and second laws, entropy and properties of steam that match your weak list. You are done when you can apply the first law to a simple closed system.",
+          "kind": "watch",
+          "resource_url": "https://nptel.ac.in/courses/112105123",
+          "resource_label": "NPTEL: Basic Thermodynamics (IIT Kharagpur)"
+        },
+        {
+          "title": "Watch fluid mechanics explained",
+          "description": "Watch the lectures on fluid properties, pressure, Bernoulli's equation and flow in pipes. You are done when you can solve a basic Bernoulli problem.",
+          "kind": "watch",
+          "resource_url": "https://nptel.ac.in/courses/105103192",
+          "resource_label": "NPTEL: Fluid Mechanics (IIT Guwahati)"
+        },
+        {
+          "title": "Practise thermodynamics problems",
+          "description": "Pick one problem set and solve the problems on paper, writing down units at every step. You are done when you have attempted every problem and checked your work with a classmate or your mentor.",
+          "kind": "practice",
+          "resource_url": "https://ocw.mit.edu/courses/16-050-thermal-energy-fall-2002/pages/assignments/",
+          "resource_label": "MIT OpenCourseWare 16.050 Thermal Energy: problem sets"
+        },
+        {
+          "title": "Work through a mechanics of materials problem set",
+          "description": "Choose one problem set and solve it fully. Draw a free-body diagram for every problem. You are done when you have a full answer for each part.",
+          "kind": "assignment",
+          "resource_url": "https://ocw.mit.edu/courses/2-001-mechanics-materials-i-fall-2006/pages/assignments/",
+          "resource_label": "MIT OpenCourseWare 2.001 Mechanics & Materials I: problem sets"
+        },
+        {
+          "title": "Try a past thermodynamics exam",
+          "description": "Attempt one past exam in the time given and mark it carefully. You are done when you have a score and a list of the topics that still need work.",
+          "kind": "quiz",
+          "resource_url": "https://ocw.mit.edu/courses/16-050-thermal-energy-fall-2002/pages/exams/",
+          "resource_label": "MIT OpenCourseWare 16.050 Thermal Energy: past exams"
+        },
+        {
+          "title": "Meet your mentor",
+          "description": "Take your diagnosis sheet and your notes from the practice steps to your mentor. Ask about the two mechanical topics that still feel shaky and agree on what to finish before the full paper. You are done when you leave with a short written plan and a date for the full paper.",
+          "kind": "meet",
+          "resource_url": "",
+          "resource_label": ""
+        },
+        {
+          "title": "Sit a full paper under exam conditions",
+          "description": "Set a three-hour timer and attempt this paper as in the real exam, then mark it. You are done when you have a score to compare with your first paper.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/BME301.pdf",
+          "resource_label": "VTU model question paper: Mechanics of Materials (BME301), PDF"
+        },
+        {
+          "title": "Lock in your weak spots",
+          "description": "Redo every question you lost marks on. If fluids is on your list, try the fluid problems from these past exams. You are done when you can solve each weak-topic question without notes.",
+          "kind": "practice",
+          "resource_url": "https://ocw.mit.edu/courses/2-06-fluid-dynamics-spring-2013/pages/exams/",
+          "resource_label": "MIT OpenCourseWare 2.06 Fluid Dynamics: past exams"
+        }
+      ]
+    },
+    {
+      "area": "civil",
+      "label": "Civil",
+      "title": "Rebuild your civil engineering",
+      "description": "A nine-step path through strength of materials, surveying and structural analysis. Most marks come from neat, well-drawn numerical answers.",
+      "steps": [
+        {
+          "title": "Find out where you stand",
+          "description": "Attempt this VTU model paper for 90 minutes without notes and mark it with your textbook. You are done when you have listed your weakest modules. For geotechnical, concrete or transportation subjects, use that subject's paper from the VTU model question paper page instead.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/BCV301.pdf",
+          "resource_label": "VTU model question paper: Strength of Materials (BCV301), PDF"
+        },
+        {
+          "title": "Watch strength of materials explained",
+          "description": "Watch the lectures on stress, strain, shear force and bending moment diagrams, and deflection that match your weak list. You are done when you can draw the SFD and BMD for a simply supported beam.",
+          "kind": "watch",
+          "resource_url": "https://nptel.ac.in/courses/105105108",
+          "resource_label": "NPTEL: Strength of Materials (IIT Kharagpur)"
+        },
+        {
+          "title": "Watch surveying explained",
+          "description": "Watch the lectures on levelling, traversing and contouring. Work each example along with the lecture. You are done when you can reduce a levelling field book on your own.",
+          "kind": "watch",
+          "resource_url": "https://nptel.ac.in/courses/105104101",
+          "resource_label": "NPTEL: Surveying (IIT Kanpur)"
+        },
+        {
+          "title": "Practise solid mechanics problems",
+          "description": "Pick one problem set and solve it on paper before checking the solutions. You are done when you have checked and corrected every problem.",
+          "kind": "practice",
+          "resource_url": "https://ocw.mit.edu/courses/1-050-solid-mechanics-fall-2004/pages/assignments/",
+          "resource_label": "MIT OpenCourseWare 1.050 Solid Mechanics: problem sets with solutions"
+        },
+        {
+          "title": "Work through statics problems",
+          "description": "Choose one problem set and solve it fully, drawing a clear free-body diagram for every problem. You are done when you have a complete answer for each part.",
+          "kind": "assignment",
+          "resource_url": "https://ocw.mit.edu/courses/1-050-engineering-mechanics-i-fall-2007/pages/assignments/",
+          "resource_label": "MIT OpenCourseWare 1.050 Engineering Mechanics I: problem sets"
+        },
+        {
+          "title": "Try a harder design problem set",
+          "description": "Attempt one problem set on concrete design. It is harder, so take it slowly and note where you get stuck. You are done when you have tried every part and written down your questions for your mentor.",
+          "kind": "assignment",
+          "resource_url": "https://ocw.mit.edu/courses/1-054-mechanics-and-design-of-concrete-structures-spring-2004/pages/assignments/",
+          "resource_label": "MIT OpenCourseWare 1.054 Mechanics and Design of Concrete Structures: problem sets"
+        },
+        {
+          "title": "Meet your mentor",
+          "description": "Take your diagnosis sheet and your notes from the practice steps to your mentor. Ask about the two civil engineering topics that still feel shaky and agree on what to finish before the full paper. You are done when you leave with a short written plan and a date for the full paper.",
+          "kind": "meet",
+          "resource_url": "",
+          "resource_label": ""
+        },
+        {
+          "title": "Sit a full paper under exam conditions",
+          "description": "Set a three-hour timer and attempt this paper as in the real exam, then mark it. You are done when you have a score to compare with your first paper.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/BCV401.pdf",
+          "resource_label": "VTU model question paper: Analysis of Structures (BCV401), PDF"
+        },
+        {
+          "title": "Lock in your weak spots",
+          "description": "For each question you lost marks on, rewatch the matching lecture and redo the question without notes. You are done when you can solve each one cleanly.",
+          "kind": "practice",
+          "resource_url": "https://nptel.ac.in/courses/105105166",
+          "resource_label": "NPTEL: Structural Analysis I (IIT Kharagpur)"
+        }
+      ]
+    },
+    {
+      "area": "science",
+      "label": "Science",
+      "title": "Rebuild your engineering science",
+      "description": "A nine-step path through the physics and chemistry in the first-year papers. Short daily sessions work better than long ones.",
+      "steps": [
+        {
+          "title": "Find out where you stand",
+          "description": "Attempt this VTU model paper for 90 minutes without notes and mark it with your textbook. You are done when you have listed the modules you found hardest. If you are in a different stream, use your stream's physics paper from the VTU model question paper page.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/1BPHYS102.pdf",
+          "resource_label": "VTU model question paper: Quantum Physics and Applications, CSE stream (1BPHYS102), PDF"
+        },
+        {
+          "title": "Read quantum mechanics basics",
+          "description": "Read the chapter sections on wave functions, the uncertainty principle, the Schrodinger equation and a particle in a box. Write a short summary of each section. You are done when you can explain each idea in two or three lines.",
+          "kind": "read",
+          "resource_url": "https://openstax.org/books/university-physics-volume-3/pages/7-introduction",
+          "resource_label": "OpenStax University Physics Volume 3, Chapter 7: Quantum Mechanics (free textbook)"
+        },
+        {
+          "title": "Watch engineering chemistry explained",
+          "description": "Watch the lectures that match your weak chemistry topics, one per sitting, and take notes. You are done when you have notes for each weak topic.",
+          "kind": "watch",
+          "resource_url": "https://nptel.ac.in/courses/122106028",
+          "resource_label": "NPTEL: Engineering Chemistry I (IIT Madras)"
+        },
+        {
+          "title": "Practise physics problems",
+          "description": "Solve the end-of-chapter problems for the quantum mechanics sections you read, starting with the easier ones. You are done when you have solved at least ten problems.",
+          "kind": "practice",
+          "resource_url": "https://openstax.org/books/university-physics-volume-3/pages/7-problems",
+          "resource_label": "OpenStax University Physics Volume 3, Chapter 7: problems"
+        },
+        {
+          "title": "Work through chemistry exercises",
+          "description": "Do the electrochemistry exercises, writing out each half-reaction and calculation. Check the odd-numbered answers at the back of the book. You are done when you have done at least twelve exercises.",
+          "kind": "assignment",
+          "resource_url": "https://openstax.org/books/chemistry-2e/pages/17-exercises",
+          "resource_label": "OpenStax Chemistry 2e, Chapter 17 (Electrochemistry): exercises"
+        },
+        {
+          "title": "Try a past chemistry exam",
+          "description": "Attempt one past exam in the time given and mark it with the posted solutions. You are done when you have a score and a list of topics to revisit.",
+          "kind": "quiz",
+          "resource_url": "https://ocw.mit.edu/courses/5-111sc-principles-of-chemical-science-fall-2014/pages/exams/",
+          "resource_label": "MIT OpenCourseWare 5.111SC Principles of Chemical Science: past exams with solutions"
+        },
+        {
+          "title": "Meet your mentor",
+          "description": "Take your diagnosis sheet and your notes from the practice steps to your mentor. Ask about the two science topics that still feel shaky and agree on what to finish before the full paper. You are done when you leave with a short written plan and a date for the full paper.",
+          "kind": "meet",
+          "resource_url": "",
+          "resource_label": ""
+        },
+        {
+          "title": "Sit a full paper under exam conditions",
+          "description": "Set a three-hour timer and attempt this paper as in the real exam, then mark it. You are done when you have a score and a list of questions to revisit. If you are in a different stream, use your stream's chemistry paper instead.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/1BCHES102.pdf",
+          "resource_label": "VTU model question paper: Applied Chemistry for Smart Systems, CSE stream (1BCHES102), PDF"
+        },
+        {
+          "title": "Lock in your weak spots",
+          "description": "Redo every question you lost marks on in both papers, without notes. If your scheme includes Biology for Engineers, also try one of these past exams. You are done when each weak question is solved cleanly.",
+          "kind": "quiz",
+          "resource_url": "https://ocw.mit.edu/courses/7-012-introduction-to-biology-fall-2004/pages/exams/",
+          "resource_label": "MIT OpenCourseWare 7.012 Introduction to Biology: past exams with solutions"
+        }
+      ]
+    },
+    {
+      "area": "language",
+      "label": "Language",
+      "title": "Rebuild your communication skills",
+      "description": "A nine-step path to clearer English and better technical writing. For Kannada courses, follow the same steps with your department's materials and ask your mentor which resources to use.",
+      "steps": [
+        {
+          "title": "Find out where you stand",
+          "description": "Attempt this VTU model paper in the time it allows and mark it with your textbook. You are done when you have listed the question types you got wrong, such as grammar, vocabulary or reading.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/1BENG106.pdf",
+          "resource_label": "VTU model question paper: Communication Skills (1BENG106), PDF"
+        },
+        {
+          "title": "Read how technical writing works",
+          "description": "Read the pages on audience, memos, technical reports and revision. Note three tips you want to use. You are done when you can say what makes a report clear and easy to follow.",
+          "kind": "read",
+          "resource_url": "https://owl.purdue.edu/owl/subject_specific_writing/professional_technical_writing/index.html",
+          "resource_label": "Purdue OWL: professional and technical writing"
+        },
+        {
+          "title": "Watch technical English explained",
+          "description": "Watch the lectures on grammar, sentence structure and technical writing, one per sitting. You are done when you have notes on the grammar points from your weak list.",
+          "kind": "watch",
+          "resource_url": "https://nptel.ac.in/courses/109106094",
+          "resource_label": "NPTEL: Technical English for Engineers (IIT Madras)"
+        },
+        {
+          "title": "Practise writing clear sentences",
+          "description": "Work through the course units and do the exercises on words, active voice and short sentences. You are done when you can rewrite a long, unclear sentence into a short, clear one.",
+          "kind": "practice",
+          "resource_url": "https://developers.google.com/tech-writing/one",
+          "resource_label": "Google Technical Writing One (free course)"
+        },
+        {
+          "title": "Write and revise a short report",
+          "description": "Write a one-page report on a lab or project you know well. Then use the handouts on conciseness, revising drafts and grammar to revise it. You are done when you have a revised second draft.",
+          "kind": "assignment",
+          "resource_url": "https://writingcenter.unc.edu/tips-and-tools/",
+          "resource_label": "UNC Writing Center: tips and tools (handouts)"
+        },
+        {
+          "title": "Practise organising longer documents",
+          "description": "Work through the course units on organising documents and self-editing, and apply them to your report. You are done when your report has clear headings and every paragraph has one main point.",
+          "kind": "practice",
+          "resource_url": "https://developers.google.com/tech-writing/two",
+          "resource_label": "Google Technical Writing Two (free course)"
+        },
+        {
+          "title": "Meet your mentor",
+          "description": "Take your diagnosis sheet and your notes from the practice steps to your mentor. Ask about the two communication topics that still feel shaky and agree on what to finish before the full paper. You are done when you leave with a short written plan and a date for the full paper.",
+          "kind": "meet",
+          "resource_url": "",
+          "resource_label": ""
+        },
+        {
+          "title": "Sit a full paper under exam conditions",
+          "description": "Attempt this paper in the time it allows, as in the real exam, then mark it. You are done when you have a score to compare with your first paper.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/21EGH28set2.pdf",
+          "resource_label": "VTU model question paper: Professional Writing Skills in English (21EGH28, 2021 scheme), PDF"
+        },
+        {
+          "title": "Lock in your weak spots",
+          "description": "Pick the lectures on the question types you still miss, then write one short piece using what you learned and ask your mentor for feedback. You are done when that piece needs only small corrections.",
+          "kind": "practice",
+          "resource_url": "https://nptel.ac.in/courses/109107172",
+          "resource_label": "NPTEL: Effective Writing (IIT Roorkee)"
+        }
+      ]
+    },
+    {
+      "area": "management",
+      "label": "Management & Humanities",
+      "title": "Rebuild your management and humanities subjects",
+      "description": "A nine-step path through the Constitution, ethics, economics, project management, entrepreneurship and intellectual property. These papers reward clear, well-structured answers.",
+      "steps": [
+        {
+          "title": "Find out where you stand",
+          "description": "Attempt this VTU model paper in the time it allows and mark it with your textbook. It is from an older scheme, but the topics are close. You are done when you have listed the topics you got wrong. For other subjects in this area, use that subject's paper from the VTU model question paper page.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/17cph39.pdf",
+          "resource_label": "VTU model question paper: Constitution of India, Professional Ethics and Human Rights (17CPH39, 2017 scheme), PDF"
+        },
+        {
+          "title": "Read the Constitution itself",
+          "description": "Read the Preamble, then the Parts on Fundamental Rights, Directive Principles and Fundamental Duties. Write one line on each Article you read. You are done when you can explain these Parts in your own words.",
+          "kind": "read",
+          "resource_url": "https://www.constitutionofindia.net/read/",
+          "resource_label": "Constitution of India: free full text (CLPR, constitutionofindia.net)"
+        },
+        {
+          "title": "Watch engineering ethics explained",
+          "description": "Watch the lectures on ethics in engineering practice, one per sitting, and note one real case from each. You are done when you can discuss an ethical dilemma an engineer might face.",
+          "kind": "watch",
+          "resource_url": "https://nptel.ac.in/courses/110105097",
+          "resource_label": "NPTEL: Ethics in Engineering Practice (IIT Kharagpur)"
+        },
+        {
+          "title": "Practise with intellectual property basics",
+          "description": "Read about the main types of IP: patents, copyright, trademarks and designs. Then write one example of each from your own branch. You are done when you can tell them apart with confidence.",
+          "kind": "practice",
+          "resource_url": "https://www.wipo.int/en/web/about-ip",
+          "resource_label": "WIPO: What is intellectual property?"
+        },
+        {
+          "title": "Do a project management assignment",
+          "description": "Pick one assignment and work through it, focusing on planning, scheduling and cost. You are done when you can draw a simple project schedule for a college event.",
+          "kind": "assignment",
+          "resource_url": "https://ocw.mit.edu/courses/1-040-project-management-spring-2009/pages/assignments/",
+          "resource_label": "MIT OpenCourseWare 1.040 Project Management: assignments"
+        },
+        {
+          "title": "Try a past economics exam",
+          "description": "Attempt one past microeconomics exam in the time given and mark it with the posted solutions where available. You are done when you can explain demand, supply and costs with a diagram.",
+          "kind": "quiz",
+          "resource_url": "https://ocw.mit.edu/courses/14-01-principles-of-microeconomics-fall-2023/pages/exams/",
+          "resource_label": "MIT OpenCourseWare 14.01 Principles of Microeconomics: past exams"
+        },
+        {
+          "title": "Meet your mentor",
+          "description": "Take your diagnosis sheet and your notes from the practice steps to your mentor. Ask about the two management and humanities topics that still feel shaky and agree on what to finish before the full paper. You are done when you leave with a short written plan and a date for the full paper.",
+          "kind": "meet",
+          "resource_url": "",
+          "resource_label": ""
+        },
+        {
+          "title": "Sit a full paper under exam conditions",
+          "description": "Set a three-hour timer and attempt this paper as in the real exam, then mark it. You are done when you have a score and a list of questions to revisit.",
+          "kind": "paper",
+          "resource_url": "https://vtu.ac.in/pdf/QP/BME501.pdf",
+          "resource_label": "VTU model question paper: Industrial Management & Entrepreneurship (BME501), PDF"
+        },
+        {
+          "title": "Lock in your weak spots",
+          "description": "Redo each question you lost marks on as a structured answer: introduction, main points, example and conclusion. For entrepreneurship, use one of these assignments to practise. You are done when each answer covers all the main points.",
+          "kind": "practice",
+          "resource_url": "https://ocw.mit.edu/courses/15-390-new-enterprises-spring-2013/pages/assignments/",
+          "resource_label": "MIT OpenCourseWare 15.390 New Enterprises: assignments"
+        }
+      ]
+    }
+  ]
+}
