@@ -218,8 +218,8 @@ def create_assignment(classroom_id):
         targets = _assignment_targets(connection, classroom, user, role, audience, form)
         file_id = None
         if upload is not None and upload.filename:
-            file_id = service.store_file(connection, classroom, user, upload,
-                                         current_app.config["FILE_MAX_BYTES"])["id"]
+            file_id = service.store_file(connection, classroom, user, upload, current_app.config["FILE_MAX_BYTES"],
+                                         current_app.config["FILE_QUOTA_BYTES"])["id"]
         assignment_id = connection.execute(T.assignments.insert().values(
             classroom_id=classroom["id"], title=title, description=description, subject_code=subject_code,
             link=link, file_id=file_id, due_date=due_date, audience=audience, created_by=user["id"],
@@ -282,7 +282,7 @@ def upload_file(classroom_id):
     with database.write(db()) as connection:
         classroom, _role = access.classroom_for_staff(connection, user, classroom_id)
         stored = service.store_file(connection, classroom, user, request.files.get("file"),
-                                    current_app.config["FILE_MAX_BYTES"])
+                                    current_app.config["FILE_MAX_BYTES"], current_app.config["FILE_QUOTA_BYTES"])
     return jsonify({"file": stored}), 201
 
 

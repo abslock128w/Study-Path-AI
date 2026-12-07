@@ -427,3 +427,33 @@ def test_file_access_rules(app):
     # Mentors may upload too; students may not.
     assert setup.mentor1_api.upload(f"/api/classrooms/{setup.cid}/files", "m.pdf", b"%PDF-1.4").status_code == 201
     assert setup.student1.upload(f"/api/classrooms/{setup.cid}/files", "s.pdf", b"%PDF-1.4").status_code == 403
+
+
+def test_auto_journeys_cover_only_the_three_weakest_areas(app):
+    """A student who is weak in many areas gets three built-in journeys, weakest first."""
+    setup = Setup(app)
+    subjects = setup.teacher.get(
+        f"/api/catalogue/subjects?scheme={setup.classroom['scheme']}&branch={setup.classroom['branch']}"
+    ).get_json()["subjects"]
+    lines, areas_seen = ["usn,subject_code,cie,see"], []
+    for subject in subjects:
+        fresh = [area for area in subject["areas"] if area not in areas_seen]
+        if not fresh or not subject["see_max"]:
+            continue
+        areas_seen.extend(subject["areas"])
+        lines.append(f"1SP23CS006,{subject['code']},{len(areas_seen)},0")  # all fail, each a bit differently
+    assert len(set(areas_seen)) >= 4, "the test catalogue needs at least four areas"
+    report = setup.teacher.post(
+        f"/api/classrooms/{setup.cid}/marks/import",
+        data={"file": (io.BytesIO("\n".join(lines).encode()), "m.csv")}, content_type="multipart/form-data",
+    ).get_json()
+    assert report["imported"] == len(lines) - 1, report
+    student = anonymous(app)
+    join(student, setup.classroom["join_code"], "1SP23CS006")
+    body = student.get("/api/me").get_json()
+    profile = body.get("profile", body)
+    weak = [area["area"] for area in profile["areas"] if area["level"] == "weak"]
+    assert len(weak) >= 4
+    journeys = student.get("/api/me/journeys").get_json()["journeys"]
+    assert sorted(item["area"] for item in journeys) == sorted(weak[:3])
+    assert all(item["source"] == "auto" for item in journeys)

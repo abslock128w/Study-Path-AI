@@ -9,20 +9,24 @@ import re
 import secrets
 
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 
 import database
 import insights
-from backend import auth
-from backend.catalogue import grade, subjects_for
+from backend import access, auth
+from backend.catalogue import grade, is_provisional, subjects_for
 from backend.errors import ApiError
 from backend.security import safe_display_text
-from backend.validation import parse_strict_number
 
 T = database
 
 JOIN_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no I, L, O, 0, 1
 JOIN_CODE_LENGTH = 8
+_JOIN_CODE = re.compile(f"^[{JOIN_CODE_ALPHABET}]{{{JOIN_CODE_LENGTH}}}$")
 _USN = re.compile(r"^[A-Z0-9]{4,20}$")
+# A mark as typed in the CSV: plain ASCII digits, at most two decimals
+# ("1e1", "-0", "+5", " 1_0" and full-width digits are all refused).
+_MARK = re.compile(r"^[0-9]{1,3}(\.[0-9]{1,2})?$")
 EXAM_MAX_LENGTH = 40
 MAX_REPORTED_ERRORS = 1000
 
@@ -38,6 +42,20 @@ def new_join_code():
 def normalise_join_code(value):
     """Typed codes may have spaces, dashes or lower case: 'abcd-efgh' -> 'ABCDEFGH'."""
     return re.sub(r"[\s-]", "", str(value or "")).upper()
+
+
+def is_code_shaped(code):
+    """True for an 8-character code of the join-code alphabet (after normalise_join_code).
+
+    Anything else cannot be a code, so it is never sent to the database.
+    """
+    return bool(_JOIN_CODE.match(code))
+
+
+def new_rejoin_code():
+    """A one-time personal code for a reset student, shown as 'ABCD-EFGH'."""
+    code = new_join_code()
+    return f"{code[:4]}-{code[4:]}"
 
 
 def normalise_usn(value):
@@ -57,6 +75,32 @@ def unused_join_code(connection):
         if not taken:
             return code
     raise RuntimeError("Could not find an unused join code.")
+
+
+def _with_fresh_join_code(connection, write_code, attempts=5):
+    """Run write_code(code) with an unused code; retry if a parallel request took it.
+
+    The check in unused_join_code and the write are two statements, so two
+    requests can pick the same code; the unique index refuses the second one.
+    Each try runs in a savepoint, so the rest of the transaction survives.
+    """
+    for attempt in range(attempts):
+        code = unused_join_code(connection)
+        try:
+            with connection.begin_nested():
+                return write_code(code)
+        except IntegrityError:
+            if attempt == attempts - 1:
+                raise
+
+
+def replace_join_code(connection, classroom):
+    """Give the classroom a new join code (the old one stops working)."""
+    def write_code(code):
+        connection.execute(T.classrooms.update().where(T.classrooms.c.id == classroom["id"]).values(join_code=code))
+        return code
+    classroom["join_code"] = _with_fresh_join_code(connection, write_code)
+    return classroom
 
 
 def display_name(user_row):
@@ -130,12 +174,16 @@ def classrooms_of(connection, user):
 
 def create_classroom(connection, user, name, branch, scheme, semester, section):
     values = {
-        "name": name, "branch": branch, "scheme": scheme, "semester": semester,
-        "section": section or "", "join_code": unused_join_code(connection),
+        "name": name, "branch": branch, "scheme": scheme, "semester": semester, "section": section or "",
         "joining_open": True, "class_teacher_id": user["id"], "created_at": database.utcnow(),
     }
-    classroom_id = connection.execute(T.classrooms.insert().values(**values)).inserted_primary_key[0]
-    return {"id": int(classroom_id), **values}
+
+    def write_code(code):
+        return connection.execute(T.classrooms.insert().values(**values, join_code=code)).inserted_primary_key[0]
+
+    classroom_id = _with_fresh_join_code(connection, write_code)
+    row = connection.execute(select(T.classrooms).where(T.classrooms.c.id == classroom_id)).mappings().one()
+    return dict(row)
 
 
 def delete_classroom(connection, classroom):
@@ -183,7 +231,21 @@ def subject_index(connection, classroom):
     }
 
 
-def marks_by_student(connection, student_ids, index):
+def graded(mark_row, subject, scheme):
+    """(total, result, provisional) of a stored mark, by the current catalogue maxima.
+
+    Worked out again on every read, so marks saved under older rules (an
+    empty SEE counted as a pass) or before a catalogue change read correctly.
+    """
+    cie = float(mark_row["cie"])
+    see = None if mark_row["see"] is None else float(mark_row["see"])
+    if not subject["see_max"]:
+        see = None  # a CIE-only subject has no SEE to count
+    total, result = grade(cie, see, subject["cie_max"], subject["see_max"], scheme)
+    return total, result, is_provisional(see, subject["see_max"])
+
+
+def marks_by_student(connection, student_ids, index, scheme):
     """{student_id: [mark for insights]}; marks of codes outside the catalogue are left out."""
     result = {student_id: [] for student_id in student_ids}
     if not student_ids:
@@ -195,6 +257,7 @@ def marks_by_student(connection, student_ids, index):
         subject = index.get(row["subject_code"])
         if subject is None:
             continue
+        total, outcome, provisional = graded(row, subject, scheme)
         result[row["student_id"]].append({
             "code": row["subject_code"],
             "title": subject["title"],
@@ -202,9 +265,10 @@ def marks_by_student(connection, student_ids, index):
             "areas": subject["areas"],
             "credits": subject["credits"],
             "cie": _number(row["cie"]),
-            "see": _number(row["see"]),
-            "total": row["total"],
-            "result": row["result"],
+            "see": None if provisional or not subject["see_max"] else _number(row["see"]),
+            "total": total,
+            "result": outcome,
+            "provisional": provisional,
         })
     return result
 
@@ -259,13 +323,19 @@ def journey_progress(connection, student_ids):
 
 
 def student_out(student, mentor_names):
-    """The basic student shape (POST/PATCH answers)."""
+    """The basic student shape (POST/PATCH answers).
+
+    needs_invite: the class teacher reset this student's access and the
+    personal code has not been used yet. joined_at: when they joined (ISO).
+    """
     mentor_id = student.get("mentor_id")
     return {
         "id": student["id"],
         "usn": student["usn"],
         "name": student["name"],
         "joined": student.get("user_id") is not None,
+        "joined_at": database.iso_utc(student.get("joined_at")),
+        "needs_invite": student.get("rejoin_code_hash") is not None,
         "mentor": {"id": mentor_id, "name": mentor_names.get(mentor_id)} if mentor_id else None,
     }
 
@@ -291,7 +361,7 @@ def roster(connection, classroom, user, role, search=None, mentor=None, risk=Non
     rows = [dict(row) for row in connection.execute(query).mappings()]
     ids = [row["id"] for row in rows]
     index = subject_index(connection, classroom)
-    all_marks = marks_by_student(connection, ids, index)
+    all_marks = marks_by_student(connection, ids, index, classroom["scheme"])
     progress = journey_progress(connection, ids)
     names = _user_names(connection, [row["mentor_id"] for row in rows])
 
@@ -317,7 +387,7 @@ def classroom_summary(connection, classroom, user, role):
     """Numbers for the classroom page; a mentor's cover only their mentees."""
     rows = [dict(row) for row in connection.execute(students_query(classroom, user, role)).mappings()]
     index = subject_index(connection, classroom)
-    all_marks = marks_by_student(connection, [row["id"] for row in rows], index)
+    all_marks = marks_by_student(connection, [row["id"] for row in rows], index, classroom["scheme"])
     risk_counts = {"high": 0, "medium": 0, "low": 0}
     weak_counts, averages, semesters = {}, [], set()
     for marks_list in all_marks.values():
@@ -344,7 +414,7 @@ def classroom_summary(connection, classroom, user, role):
 def profile(connection, student, classroom):
     """The Profile shape for one student."""
     index = subject_index(connection, classroom)
-    marks_list = marks_by_student(connection, [student["id"]], index)[student["id"]]
+    marks_list = marks_by_student(connection, [student["id"]], index, classroom["scheme"])[student["id"]]
     mentor_names = _user_names(connection, [student["mentor_id"]])
     body = insights.build_profile(marks_list, current_subjects(index, classroom))
     return {
@@ -373,6 +443,10 @@ def student_count(connection, classroom_id):
     ).scalar())
 
 
+def _duplicate_usn():
+    return ApiError(409, "duplicate_usn", "This USN is already on the roster.", fields={"usn": "Already on the roster."})
+
+
 def add_student(connection, classroom, usn, name, max_students):
     if student_count(connection, classroom["id"]) >= max_students:
         raise ApiError(409, "classroom_full", f"A classroom can have at most {max_students} students.")
@@ -380,10 +454,13 @@ def add_student(connection, classroom, usn, name, max_students):
         select(T.students.c.id).where(T.students.c.classroom_id == classroom["id"], T.students.c.usn == usn)
     ).first()
     if exists:
-        raise ApiError(409, "duplicate_usn", "This USN is already on the roster.", fields={"usn": "Already on the roster."})
-    student_id = connection.execute(
-        T.students.insert().values(classroom_id=classroom["id"], usn=usn, name=name)
-    ).inserted_primary_key[0]
+        raise _duplicate_usn()
+    try:
+        student_id = connection.execute(
+            T.students.insert().values(classroom_id=classroom["id"], usn=usn, name=name)
+        ).inserted_primary_key[0]
+    except IntegrityError:
+        raise _duplicate_usn() from None  # added by a parallel request a moment ago
     return {"id": int(student_id), "usn": usn, "name": name, "mentor_id": None, "user_id": None}
 
 
@@ -436,11 +513,22 @@ def import_roster(connection, classroom, rows, max_students):
         if len(existing) >= max_students:
             errors.append({"row": row["_row"], "error": f"The classroom is full ({max_students} students)."})
             continue
-        student_id = connection.execute(
-            T.students.insert().values(classroom_id=classroom["id"], usn=usn, name=name, mentor_id=mentor_id)
-        ).inserted_primary_key[0]
-        existing[usn] = {"id": student_id, "usn": usn}
-        added += 1
+        # ON CONFLICT DO NOTHING: if a parallel request added this USN a moment
+        # ago, nothing is inserted and the row becomes an update instead.
+        inserted = connection.execute(
+            database.upsert(connection, T.students)
+            .values(classroom_id=classroom["id"], usn=usn, name=name, mentor_id=mentor_id)
+            .on_conflict_do_nothing(index_elements=["classroom_id", "usn"])
+            .returning(T.students.c.id)  # no row back = it was already there
+        ).first()
+        existing[usn] = {"usn": usn}
+        if inserted is not None:
+            added += 1
+            continue
+        changes = {"name": name, **({"mentor_id": mentor_id} if mentor_id is not None else {})}
+        connection.execute(T.students.update().where(
+            T.students.c.classroom_id == classroom["id"], T.students.c.usn == usn).values(**changes))
+        updated += 1
     return {"added": added, "updated": updated, "errors": errors[:MAX_REPORTED_ERRORS],
             "error_count": len(errors)}
 
@@ -454,10 +542,16 @@ def delete_student(connection, student):
     database.delete_users(connection, [student["user_id"]])
 
 
-def reset_access(connection, student):
-    """Delete the student's login (and its sessions) so they can join again. Progress is kept."""
+def reset_access(connection, student, code_hash):
+    """Delete the student's login (and its sessions) so they can join again. Progress is kept.
+
+    The next join for this USN also needs the personal code whose hash is
+    code_hash (the class code alone is known to the whole class). A second
+    reset replaces the code; a successful join clears it.
+    """
     connection.execute(
-        T.students.update().where(T.students.c.id == student["id"]).values(user_id=None, joined_at=None)
+        T.students.update().where(T.students.c.id == student["id"])
+        .values(user_id=None, joined_at=None, rejoin_code_hash=code_hash)
     )
     database.delete_users(connection, [student["user_id"]])
 
@@ -483,6 +577,61 @@ def mentors_out(connection, classroom):
          "student_count": int(counts.get(row["id"], 0))}
         for row in rows
     ]
+
+
+def _username_exists(name, role):
+    return ApiError(
+        409, "username_exists",
+        "An account with this username already exists. Add that person as a mentor, or choose another username.",
+        extra={"details": {"name": name, "role": role}},
+    )
+
+
+def add_mentor(connection, classroom, username, name, password_hash, link):
+    """Make someone a mentor of the classroom. Returns (mentor_id, created).
+
+    * Unknown username: a new mentor account (username checked by the staff
+      rules, password_hash and name used).
+    * Already a mentor of this classroom: nothing to do (a double click).
+    * An existing teacher or mentor account: linked only when link is True;
+      otherwise 409 username_exists, so nobody "creates" an account that
+      someone else planted and still knows the password of.
+    * A student or admin account: 409 role_conflict.
+    """
+    def find():
+        row = connection.execute(
+            select(T.users.c.id, T.users.c.username, T.users.c.role, T.users.c.display_name)
+            .where(database.username_matches(username))
+        ).mappings().first()
+        return dict(row) if row else None
+
+    existing = find()
+    if existing is None:
+        try:
+            staff_name = auth.validate_staff_username(username)
+        except ValueError as error:
+            raise ApiError(400, "validation_error", "Please correct the highlighted fields.",
+                           fields={"username": str(error)}) from None
+        try:
+            with connection.begin_nested():
+                mentor_id = database.insert_user(connection, staff_name, password_hash, "mentor", name)
+            created = True
+        except IntegrityError:
+            existing = find()  # a parallel request created it a moment ago
+            if existing is None:
+                raise
+    if existing is not None:
+        if existing["role"] not in ("teacher", "mentor"):
+            raise ApiError(409, "role_conflict", "That username belongs to an account that cannot be a mentor.")
+        if not link and not access.is_mentor_of(connection, existing["id"], classroom["id"]):
+            raise _username_exists(display_name(existing), existing["role"])
+        mentor_id, created = existing["id"], False
+    connection.execute(
+        database.upsert(connection, T.classroom_mentors)
+        .values(classroom_id=classroom["id"], user_id=mentor_id)
+        .on_conflict_do_nothing(index_elements=["classroom_id", "user_id"])
+    )
+    return mentor_id, created
 
 
 def remove_mentor(connection, classroom, user_id):
@@ -542,11 +691,16 @@ def auto_assign(connection, classroom, group_size, only_unassigned):
 # Marks
 # --------------------------------------------------------------------------
 
+class SeeNotExpected(ValueError):
+    """A SEE mark for a subject that has no semester-end exam."""
+
+
 def _mark_value(text_value, maximum, label):
-    try:
-        return parse_strict_number(text_value, 0, maximum)
-    except ValueError:
-        raise ValueError(f"{label} must be a number from 0 to {maximum}.") from None
+    """A typed mark: plain digits with at most two decimals, from 0 to maximum."""
+    text_value = str(text_value or "").strip()
+    if not _MARK.match(text_value) or float(text_value) > maximum:
+        raise ValueError(f"{label} must be a number from 0 to {maximum}.")
+    return float(text_value)
 
 
 def import_marks(connection, classroom, rows, user):
@@ -599,14 +753,21 @@ def import_marks(connection, classroom, rows, user):
             cie = _mark_value(row.get("cie"), subject["cie_max"], "CIE")
             see_text = (row.get("see") or "").strip()
             see = None
-            if see_text:
-                if not subject["see_max"]:
-                    raise ValueError("This subject has no SEE; leave the SEE column empty.")
+            if not subject["see_max"]:
+                # CIE-only subject: the SEE column must be empty (or 0).
+                if see_text and not (_MARK.match(see_text) and float(see_text) == 0):
+                    raise SeeNotExpected("This subject has no semester-end exam; leave SEE empty.")
+            elif see_text:
                 see = _mark_value(see_text, subject["see_max"], "SEE")
             exam = safe_display_text(row.get("exam"), "", EXAM_MAX_LENGTH) or None
+        except SeeNotExpected as error:
+            errors.append({**echo, "code": "see_not_expected", "error": str(error)})
+            continue
         except ValueError as error:
             errors.append({**echo, "code": "invalid_mark", "error": str(error)})
             continue
+        # No SEE yet for a subject that has one: result "pending" (or "fail"
+        # when the CIE minimum is missed), total = CIE percentage, provisional.
         total, result = grade(cie, see, subject["cie_max"], subject["see_max"], classroom["scheme"])
         pending[(student_id, code)] = {
             "student_id": student_id, "subject_code": code, "semester": subject["semester"],
@@ -647,9 +808,12 @@ def marks_grid(connection, classroom, user, role, semester):
             select(T.marks).where(T.marks.c.student_id.in_(list(by_student)), T.marks.c.subject_code.in_(codes))
         ).mappings()
         for mark in marks_rows:
+            subject = index[mark["subject_code"]]
+            total, result, provisional = graded(mark, subject, classroom["scheme"])
             by_student[mark["student_id"]][mark["subject_code"]] = {
-                "cie": _number(mark["cie"]), "see": _number(mark["see"]),
-                "total": mark["total"], "result": mark["result"],
+                "cie": _number(mark["cie"]),
+                "see": None if provisional or not subject["see_max"] else _number(mark["see"]),
+                "total": total, "result": result, "provisional": provisional,
             }
     return {
         "semester": semester,

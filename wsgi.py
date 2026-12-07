@@ -29,9 +29,31 @@ HOSTED_DEFAULTS = {
     "STUDYPATH_LOGIN_IP_MAX_FAILURES": "100",
 }
 
+
+def vercel_hosts(environ):
+    """The deployment's own host names from Vercel's system variables (no scheme).
+
+    VERCEL_PROJECT_PRODUCTION_URL: the production domain; VERCEL_URL: this
+    deployment's unique URL; VERCEL_BRANCH_URL: the branch preview URL. Only
+    the ones that exist are used.
+    """
+    hosts = []
+    for name in ("VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_URL", "VERCEL_BRANCH_URL"):
+        value = environ.get(name, "").strip()
+        host = value.split("://", 1)[-1].split("/", 1)[0].strip()
+        if host and host not in hosts:
+            hosts.append(host)
+    return hosts
+
+
 if os.environ.get("VERCEL"):
     for name, value in HOSTED_DEFAULTS.items():
         os.environ.setdefault(name, value)
+    # Answer only to this deployment's names (a Host header naming anything
+    # else gets 400). A list typed into the dashboard, e.g. with a custom
+    # domain, wins.
+    if not os.environ.get("STUDYPATH_TRUSTED_HOSTS", "").strip() and vercel_hosts(os.environ):
+        os.environ["STUDYPATH_TRUSTED_HOSTS"] = ",".join(vercel_hosts(os.environ))
 
 from backend.factory import create_app  # noqa: E402
 

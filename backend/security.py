@@ -11,8 +11,14 @@ import time
 import unicodedata
 
 from flask import current_app, g, request, session
+from werkzeug.exceptions import NotFound
 
 from backend.errors import ApiError, wants_json_error
+
+# Ids are 32-bit integers in both databases. A larger number in a URL cannot
+# name anything, and PostgreSQL would refuse to compare it (a 500), so such
+# URLs are simply not found.
+MAX_URL_ID = 2**31 - 1
 
 access_logger = logging.getLogger("studypath.access")
 
@@ -142,6 +148,14 @@ def register_security(app):
                 response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-CSRF-Token"
                 response.headers["Access-Control-Max-Age"] = "600"
             return response
+        return None
+
+    @app.before_request
+    def reject_out_of_range_ids():
+        """One place for every <int:...> in every route: too large means 404."""
+        for value in (request.view_args or {}).values():
+            if isinstance(value, int) and not isinstance(value, bool) and value > MAX_URL_ID:
+                raise NotFound()
         return None
 
     @app.after_request

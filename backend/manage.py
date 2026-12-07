@@ -55,11 +55,11 @@ def command_list_users(config, args):
 
 
 def command_create_user(config, args):
-    username = auth.normalise_username(args.username)
     try:
-        auth.validate_new_username(username)
+        # Staff rules: plain lower-case ASCII, never shaped like a USN.
+        username = auth.validate_staff_username(args.username)
     except ValueError as error:
-        raise SystemExit(str(error)) from None
+        raise SystemExit(f"Username: {error}") from None
     display_name = None
     if args.name is not None:
         try:

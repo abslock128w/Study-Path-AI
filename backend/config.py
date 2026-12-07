@@ -127,6 +127,8 @@ def default_config():
         # the whole request stays below that; one stored file is at most 4 MiB.
         "MAX_CONTENT_LENGTH": 4_500_000,
         "FILE_MAX_BYTES": 4 * 1024 * 1024,
+        # All files of one classroom together (413 storage_full beyond it).
+        "FILE_QUOTA_BYTES": _env_int("STUDYPATH_FILE_QUOTA_MB", 200) * 1024 * 1024,
         "MAX_JSON_BYTES": 16 * 1024,
         "BATCH_MAX_ROWS": 20000,
         "BATCH_MAX_COLUMNS": 50,

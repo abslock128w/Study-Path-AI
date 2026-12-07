@@ -175,7 +175,8 @@ def test_2018_classroom_uses_its_own_maxima(app):
     assert response["imported"] == 1
     assert response["errors"][0]["error"] == "CIE must be a number from 0 to 40."
     grid = api.get(f"/api/classrooms/{cid}/marks?semester=3").get_json()
-    assert grid["rows"][0]["marks"]["BCS301"] == {"cie": 40, "see": 60, "total": 100.0, "result": "pass"}
+    assert grid["rows"][0]["marks"]["BCS301"] == {"cie": 40, "see": 60, "total": 100.0, "result": "pass",
+                                                  "provisional": False}
 
 
 def test_classroom_scheme_and_branch_are_checked_against_branches_csv(app):
@@ -194,8 +195,8 @@ def test_classroom_scheme_and_branch_are_checked_against_branches_csv(app):
     (20, 20, 50, 50, "2022", (40.0, "pass")),
     (19, 30, 50, 50, "2022", (49.0, "fail")),     # CIE below 20
     (30, 17, 50, 50, "2022", (47.0, "fail")),     # SEE below 18
-    (30, None, 50, 50, "2022", (60.0, "pass")),   # no SEE: total = cie * 2
-    (19, None, 50, 50, "2022", (38.0, "fail")),   # no SEE: CIE minimum 20
+    (30, None, 50, 50, "2022", (60.0, "pending")),  # no SEE yet: total = cie * 2, nothing decided
+    (19, None, 50, 50, "2022", (38.0, "fail")),     # no SEE, CIE below 20: may not sit the exam
     (60, None, 100, 0, "2022", (60.0, "pass")),   # CIE-only subject
     (16, 22, 40, 60, "2018", (38.0, "fail")),     # 40 + 60 split, percent of 100
     (16, 24, 40, 60, "2018", (40.0, "pass")),

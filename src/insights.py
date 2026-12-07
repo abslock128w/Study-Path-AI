@@ -10,6 +10,10 @@ A mark, as these functions expect it:
      "areas": ["mathematics"], "credits": 4,
      "cie": 21, "see": 18, "total": 39.0, "result": "fail"}
 ``total`` is already a percentage (0-100) of the subject's maximum marks.
+``result`` is "pass", "fail" or "pending": the CIE is in but the semester-end
+exam (SEE) is still to come. A pending mark is not a backlog, but its total
+(the CIE percentage, "provisional": True) does count in every average, area
+and forecast: it is the earliest warning there is.
 
 A current-semester subject (for the forecast):
     {"code": "BCS602", "title": "Machine Learning", "semester": 6,
@@ -116,6 +120,15 @@ def _failed(mark):
     return mark.get("result") == "fail"
 
 
+def _pending(mark):
+    return mark.get("result") == "pending"
+
+
+def _waiting_text(count):
+    """'1 subject still waiting for the semester-end exam' (count > 0)."""
+    return f"{_plural(count, 'subject')} still waiting for the semester-end exam"
+
+
 # --------------------------------------------------------------------------
 # Semesters
 # --------------------------------------------------------------------------
@@ -141,6 +154,7 @@ def semesters(marks):
                     "see": mark.get("see"),
                     "total": mark["total"],
                     "result": mark["result"],
+                    "provisional": bool(mark.get("provisional")),
                 }
                 for mark in rows
             ],
@@ -163,13 +177,17 @@ def area_level(average, fails, trend):
     return "steady"
 
 
-def area_message(average, subjects, fails, trend, semester_count, level):
+def area_message(average, subjects, fails, trend, semester_count, level, pending=0):
     """One plain sentence or two, e.g.
     "43% across 4 subjects, one not cleared. Falling about 4 points a semester."
+    Pending subjects are named as such, so the sentence never implies a result
+    that has not happened yet.
     """
     message = f"{round0(average)}% across {_plural(subjects, 'subject')}"
     if fails:
         message += f", {_count_word(fails)} not cleared"
+    if pending:
+        message += f", {_count_word(pending)} still waiting for the semester-end exam"
     message += "."
     if semester_count >= 2:
         points = round0(abs(trend))
@@ -200,6 +218,7 @@ def areas(marks):
         # Rounded first, so the level, the message and the number shown agree.
         average = round1(mean(mark["total"] for mark in rows))
         fails = sum(1 for mark in rows if _failed(mark))
+        pending = sum(1 for mark in rows if _pending(mark))
         by_semester = {}
         for mark in rows:
             by_semester.setdefault(int(mark["semester"]), []).append(mark["total"])
@@ -215,7 +234,7 @@ def areas(marks):
             "fails": fails,
             "trend": trend,
             "level": level,
-            "message": area_message(average, len(rows), fails, trend, semester_count, level),
+            "message": area_message(average, len(rows), fails, trend, semester_count, level, pending),
         })
     result.sort(key=lambda item: (item["average"], item["area"]))
     return result
@@ -230,7 +249,9 @@ def weak_areas(area_rows):
 # --------------------------------------------------------------------------
 
 def backlogs(marks):
-    """Subjects not cleared (a later pass replaces the mark, so a fail is open)."""
+    """Subjects not cleared (a later pass replaces the mark, so a fail is open).
+
+    A pending mark (SEE still to come) is not a backlog."""
     return [
         {"code": mark["code"], "title": mark.get("title") or mark["code"], "semester": int(mark["semester"])}
         for mark in sorted(marks, key=lambda mark: (int(mark["semester"]), mark["code"]))
@@ -256,6 +277,7 @@ def overall(marks, area_rows):
         "backlogs": backlog_count,
         "risk": overall_risk(average, backlog_count, len(weak_areas(area_rows))),
         "subjects": len(marks),
+        "pending": sum(1 for mark in marks if _pending(mark)),
     }
 
 
@@ -380,13 +402,21 @@ def headline(marks, area_rows):
                 f"{_plural(first['subjects'], 'subject')}. The rest is on track.")
 
     average = mean(mark["total"] for mark in marks)
+    waiting = sum(1 for mark in marks if _pending(mark))
     if average >= STRONG_FROM:
+        if waiting:
+            # Not "nothing pending": some results are not in yet.
+            return (f"Strong work so far: {round0(average)}% overall, with {_waiting_text(waiting)}. "
+                    "Keep the rhythm going.")
         return f"Strong work: {round0(average)}% overall and nothing pending. Keep the rhythm going."
+    text = f"You are on track: {round0(average)}% overall and no backlogs"
+    if waiting:
+        text = f"You are on track so far: {round0(average)}% overall and no backlogs, with {_waiting_text(waiting)}"
+    text += "."
     if area_rows:
         best = max(area_rows, key=lambda item: (item["average"], item["area"]))
-        return (f"You are on track: {round0(average)}% overall and no backlogs. "
-                f"{best['label']} is your strongest area.")
-    return f"You are on track: {round0(average)}% overall and no backlogs."
+        text += f" {best['label']} is your strongest area."
+    return text
 
 
 # --------------------------------------------------------------------------

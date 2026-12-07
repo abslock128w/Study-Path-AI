@@ -41,7 +41,7 @@ from sqlalchemy.schema import CreateIndex, CreateTable
 
 logger = logging.getLogger("studypath.database")
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 PERFORMANCE_CLASSES = ["Low", "Average", "Good", "Excellent"]
 USER_ROLES = ("teacher", "admin", "mentor", "student")
 RAW_INPUT_FIELDS = [
@@ -66,6 +66,10 @@ MIGRATION_COLUMNS = {
         "class_probabilities": "TEXT",
         "reasons_json": "TEXT",
         "learning_path_json": "TEXT",
+    },
+    # Version 5: the personal code a student needs to join again after a reset.
+    "students": {
+        "rejoin_code_hash": "TEXT",
     },
 }
 _IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]*$")
@@ -193,6 +197,9 @@ students = Table(
     Column("mentor_id", Integer, ForeignKey("users.id", ondelete="SET NULL")),
     Column("user_id", Integer, ForeignKey("users.id", ondelete="SET NULL"), unique=True),
     Column("joined_at", DateTime),
+    # Set when the class teacher resets the student's access: a hash of the
+    # one-time personal code they must give at the next join (never the code).
+    Column("rejoin_code_hash", Text),
     UniqueConstraint("classroom_id", "usn", name="uq_students_classroom_usn"),
     Index("idx_students_mentor", "mentor_id"),
 )
@@ -226,7 +233,8 @@ marks = Table(
     Column("cie", Float, nullable=False),
     Column("see", Float),
     Column("total", Float, nullable=False),
-    Column("result", String(4), nullable=False),
+    # "pass", "fail" or "pending" (CIE known, semester-end exam still to come).
+    Column("result", String(8), nullable=False),
     Column("exam", String(40)),
     Column("updated_by", Integer, ForeignKey("users.id", ondelete="SET NULL")),
     Column("updated_at", DateTime, nullable=False),
@@ -363,7 +371,9 @@ def _create_private_file(path):
 
 
 def _sqlite_engine(url):
-    engine = create_engine(url, connect_args={"timeout": 5.0})
+    # hide_parameters: database errors must never carry the values of a
+    # statement (password hashes, names) into exception text and so into logs.
+    engine = create_engine(url, connect_args={"timeout": 5.0}, hide_parameters=True)
 
     @event.listens_for(engine, "connect")
     def on_connect(dbapi_connection, _record):
@@ -399,6 +409,7 @@ def _postgres_engine(url):
         pool_pre_ping=True,
         pool_recycle=300,
         connect_args={"prepare_threshold": None, "connect_timeout": 10},
+        hide_parameters=True,  # see _sqlite_engine
     )
 
 
@@ -560,6 +571,10 @@ def _migrate_sqlite(engine):
             cursor.execute("DROP TABLE login_throttle")
         if "users" in tables and "display_name" not in _sqlite_columns(cursor, "users"):
             _rebuild_users_table(cursor)
+        if "students" in tables:
+            # Version 5 (a reset student needs a personal code to join again).
+            for column_name in MIGRATION_COLUMNS["students"]:
+                ensure_column(cursor, "students", column_name)
         cursor.close()
     finally:
         raw.close()
@@ -612,8 +627,20 @@ def init_db(db):
         # Two instances starting at once must not both create the tables.
         connection.execute(text("SELECT pg_advisory_xact_lock(4242001)"))
         metadata.create_all(connection)
+        for statement in POSTGRES_UPGRADES:
+            connection.execute(text(statement))
         _set_meta(connection, "schema_version", str(SCHEMA_VERSION))
     return engine
+
+
+# Changes to tables that already existed in an older PostgreSQL database
+# (create_all() only adds missing tables). Fixed statements, no user input;
+# each one is harmless when the change is already there.
+POSTGRES_UPGRADES = (
+    # Version 5
+    "ALTER TABLE students ADD COLUMN IF NOT EXISTS rejoin_code_hash TEXT",
+    "ALTER TABLE marks ALTER COLUMN result TYPE VARCHAR(8)",
+)
 
 
 def _set_meta(connection, key, value):
@@ -969,7 +996,16 @@ def reserve_login_attempt(db, username_key, client_key, max_failures, lock_secon
     return 0
 
 
-def clear_login_throttle(db, username_key):
-    """Forget every counter of this username, from every client."""
+def clear_login_throttle(db, username_key, client_key=None):
+    """Forget the counter of this username for one client.
+
+    A successful login clears only its own (username, client) row: a lock
+    that an attacker earned from another address stays. client_key=None
+    clears the username for every client (an administrator resetting a
+    password with manage.py).
+    """
+    query = login_throttle.delete().where(login_throttle.c.username_key == username_key)
+    if client_key is not None:
+        query = query.where(login_throttle.c.client_key == client_key)
     with write(db) as connection:
-        connection.execute(login_throttle.delete().where(login_throttle.c.username_key == username_key))
+        connection.execute(query)

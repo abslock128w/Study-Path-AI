@@ -4,11 +4,18 @@ Every API error has the same shape: {"error": "<message>", "code": "<code>"}
 plus an optional "fields" dict for form validation. Unexpected exceptions are
 logged with a request id and the client only gets a generic message and that
 id, so stack traces and internal details never leak.
+
+Database errors are logged without their message: a driver's message can quote
+the row it refused (PostgreSQL: "Failing row contains (..., scrypt:...)").
+Only the exception type, the SQL text (with placeholders, no values) and the
+traceback lines are written.
 """
 
 import logging
+import traceback
 
 from flask import g, jsonify, request
+from sqlalchemy.exc import IntegrityError, StatementError
 from werkzeug.exceptions import HTTPException
 
 logger = logging.getLogger("studypath.errors")
@@ -55,6 +62,33 @@ def error_response(status, code, message, fields=None, extra=None, headers=None)
     return response
 
 
+def _safe_message(error):
+    """What the log may say about one exception in the chain."""
+    if isinstance(error, StatementError):
+        statement = " ".join(str(error.statement or "").split())[:500]
+        return f"database error in statement: {statement}"
+    module = type(error).__module__ or ""
+    if module.split(".")[0] in ("sqlite3", "psycopg", "psycopg2"):
+        # The driver's own error: its text may contain row values.
+        return f"sqlstate={getattr(error, 'sqlstate', None) or '-'}"
+    return str(error)
+
+
+def safe_traceback(error):
+    """The traceback of error and its causes, without database messages or values."""
+    chain, seen, current = [], set(), error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        chain.append(current)
+        current = current.__cause__ or current.__context__
+    parts = []
+    for item in reversed(chain):
+        parts.append("Traceback (most recent call last):\n")
+        parts.extend(traceback.format_tb(item.__traceback__))
+        parts.append(f"{type(item).__module__}.{type(item).__qualname__}: {_safe_message(item)}\n")
+    return "".join(parts)
+
+
 def wants_json_error():
     path = request.path
     return path == "/api" or path.startswith("/api/") or path in LEGACY_API_PATHS
@@ -89,10 +123,23 @@ def register_error_handlers(app):
             message = HTTP_ERROR_CODES[429][1]
         return error_response(status, code, message, headers=headers)
 
+    @app.errorhandler(IntegrityError)
+    def handle_integrity_error(error):
+        """Two requests changed the same thing at once and the database refused one.
+
+        Routes catch the races they expect (and answer their own 409); this is
+        the safety net for the rest, so a collision is never a 500.
+        """
+        request_id = getattr(g, "request_id", "-")
+        logger.warning("Write conflict request_id=%s\n%s", request_id, safe_traceback(error))
+        if not wants_json_error():
+            return handle_unexpected_error(error)
+        return error_response(409, "conflict", "Someone else changed this at the same moment. Please try again.")
+
     @app.errorhandler(Exception)
     def handle_unexpected_error(error):
         request_id = getattr(g, "request_id", "-")
-        logger.error("Unhandled error request_id=%s", request_id, exc_info=error)
+        logger.error("Unhandled error request_id=%s\n%s", request_id, safe_traceback(error))
         if wants_json_error():
             return error_response(
                 500,

@@ -4,7 +4,7 @@ from flask import current_app, request
 
 from backend import access
 from backend.extensions import config_limit, db, limiter
-from backend.security import require_csrf
+from backend.security import clean_text, require_csrf
 
 
 def signed_in_with_csrf():
@@ -38,5 +38,8 @@ def upload_limit(view):
 
 
 def query_text(name, max_length=64):
-    value = request.args.get(name, "")
-    return value.strip()[:max_length]
+    """A query-string value, trimmed, capped, without control characters.
+
+    (A NUL byte would otherwise reach PostgreSQL, which refuses it with an error.)
+    """
+    return clean_text(request.args.get(name, ""), max_length)

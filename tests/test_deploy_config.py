@@ -90,7 +90,8 @@ def test_every_real_static_file_is_published():
                 assert str(path.relative_to(ROOT / "frontend")) in published, path
 
 
-def run_entry_point(tmp_path, extra_env):
+def run_entry_point(tmp_path, extra_env, settings=("HTTPS_MODE", "PROXY_COUNT", "RATE_LIMIT_LOGIN", "RATE_LIMIT_JOIN",
+                                                   "LOGIN_IP_MAX_FAILURES", "SESSION_COOKIE_SECURE")):
     """Import wsgi.py in a fresh process and report the settings it ended up with."""
     env = {
         "PATH": os.environ.get("PATH", ""),
@@ -98,11 +99,7 @@ def run_entry_point(tmp_path, extra_env):
         "SECRET_KEY": "test-secret-key-for-the-entry-point",
         **extra_env,
     }
-    code = (
-        "import json, wsgi; c = wsgi.app.config; "
-        "print(json.dumps([c['HTTPS_MODE'], c['PROXY_COUNT'], c['RATE_LIMIT_LOGIN'], "
-        "c['RATE_LIMIT_JOIN'], c['LOGIN_IP_MAX_FAILURES'], c['SESSION_COOKIE_SECURE']]))"
-    )
+    code = f"import json, wsgi; c = wsgi.app.config; print(json.dumps([c[name] for name in {list(settings)!r}]))"
     result = subprocess.run(
         [sys.executable, "-W", "ignore", "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, timeout=120,
     )
@@ -118,3 +115,27 @@ def test_entry_point_keeps_dashboard_values_and_local_defaults(tmp_path):
     hosted = run_entry_point(tmp_path, {"VERCEL": "1", "STUDYPATH_RATE_LIMIT_LOGIN": "9 per minute"})
     assert hosted[2] == "9 per minute"
     assert run_entry_point(tmp_path, {}) == [False, 0, "5 per minute", "5 per minute", 20, False]
+
+
+VERCEL_SYSTEM_VARIABLES = {
+    "VERCEL": "1",
+    "VERCEL_PROJECT_PRODUCTION_URL": "studypath.vercel.app",
+    "VERCEL_URL": "studypath-abc123-team.vercel.app",
+    "VERCEL_BRANCH_URL": "https://studypath-git-main-team.vercel.app/",
+}
+
+
+def test_entry_point_trusts_only_the_vercel_host_names(tmp_path):
+    hosts = run_entry_point(tmp_path, VERCEL_SYSTEM_VARIABLES, settings=("TRUSTED_HOSTS",))[0]
+    assert hosts == ["studypath.vercel.app", "studypath-abc123-team.vercel.app", "studypath-git-main-team.vercel.app"]
+    # Only the variables that exist are used.
+    only_url = run_entry_point(tmp_path, {"VERCEL": "1", "VERCEL_URL": "one.vercel.app"}, settings=("TRUSTED_HOSTS",))
+    assert only_url == [["one.vercel.app"]]
+
+
+def test_entry_point_keeps_a_trusted_host_list_from_the_dashboard(tmp_path):
+    env = {**VERCEL_SYSTEM_VARIABLES, "STUDYPATH_TRUSTED_HOSTS": "studypath.example.edu"}
+    assert run_entry_point(tmp_path, env, settings=("TRUSTED_HOSTS",)) == [["studypath.example.edu"]]
+    # Not on Vercel (or no host names known): any host, as before.
+    assert run_entry_point(tmp_path, {"VERCEL_URL": "x.vercel.app"}, settings=("TRUSTED_HOSTS",)) == [None]
+    assert run_entry_point(tmp_path, {"VERCEL": "1"}, settings=("TRUSTED_HOSTS",)) == [None]

@@ -9,7 +9,6 @@ import io
 import secrets
 
 from flask import Blueprint, Response, current_app, jsonify, request
-from sqlalchemy import select
 
 import database
 from backend import access, auth
@@ -22,7 +21,7 @@ from backend.extensions import db
 from backend.routes.common import (
     catalogue, import_limit, query_text, read_limit, signed_in_with_csrf, write_limit,
 )
-from backend.validation import NAME_MAX_LENGTH, Form, read_json_object
+from backend.validation import MAX_ID, NAME_MAX_LENGTH, Form, read_json_object
 
 bp = Blueprint("classrooms", __name__)
 bp.before_request(signed_in_with_csrf)
@@ -185,9 +184,7 @@ def new_join_code(classroom_id):
     user = access.require_staff()
     with database.write(db()) as connection:
         classroom = access.classroom_for_class_teacher(connection, user, classroom_id)
-        classroom["join_code"] = service.unused_join_code(connection)
-        connection.execute(T.classrooms.update().where(T.classrooms.c.id == classroom_id)
-                           .values(join_code=classroom["join_code"]))
+        service.replace_join_code(connection, classroom)
         return jsonify({"classroom": service.classroom_out(connection, classroom, "class_teacher")})
 
 
@@ -214,7 +211,7 @@ def list_students(classroom_id):
     if mentor_arg == "none":
         mentor = "none"
     elif mentor_arg:
-        if not mentor_arg.isascii() or not mentor_arg.isdigit():
+        if not mentor_arg.isascii() or not mentor_arg.isdigit() or not 1 <= int(mentor_arg) <= MAX_ID:
             raise ApiError(400, "validation_error", "mentor must be a user id or 'none'.")
         mentor = int(mentor_arg)
     risk = query_text("risk", 8) or None
@@ -316,11 +313,14 @@ def delete_student(student_id):
 @bp.post("/api/students/<int:student_id>/reset-access")
 @write_limit
 def reset_student_access(student_id):
+    """End the student's login; their next join needs the personal code returned here (once)."""
     user = access.require_staff()
+    code = service.new_rejoin_code()
+    code_hash = auth.hash_password(service.normalise_join_code(code))  # slow: before the transaction
     with database.write(db()) as connection:
         student, _classroom = access.student_for_class_teacher(connection, user, student_id)
-        service.reset_access(connection, student)
-    return jsonify({"ok": True})
+        service.reset_access(connection, student, code_hash)
+    return jsonify({"ok": True, "rejoin_code": code})
 
 
 # --------------------------------------------------------------------------
@@ -339,12 +339,19 @@ def list_mentors(classroom_id):
 @bp.post("/api/classrooms/<int:classroom_id>/mentors")
 @write_limit
 def add_mentor(classroom_id):
+    """Create a mentor account, or (with "link": true) add an existing teacher/mentor.
+
+    The rules are in classrooms.add_mentor. A new account's username must
+    follow the staff rules (auth.validate_staff_username); an existing one is
+    only looked up, so the loose check below is enough here.
+    """
     user = access.require_staff()
     config = current_app.config
     form = Form(read_json_object())
     username = form.text("username", auth.USERNAME_MAX_LENGTH, required=True)
     name = form.text("name", NAME_MAX_LENGTH)
     password = form.data.get("password")
+    link = form.boolean("link", default=False)
     if username:
         try:
             auth.validate_new_username(auth.normalise_username(username))
@@ -360,30 +367,16 @@ def add_mentor(classroom_id):
                 form.error("password", str(error))
     form.check()
 
-    temporary = None
+    # Hashing is slow, so it happens before the transaction (and is simply
+    # not used when the account already exists).
+    temporary = secrets.token_urlsafe(12) if password is None else None
+    password_hash = auth.hash_password(password or temporary)
     with database.write(db()) as connection:
         classroom = access.classroom_for_class_teacher(connection, user, classroom_id)
-        existing = connection.execute(
-            select(T.users.c.id, T.users.c.role).where(database.username_matches(username))
-        ).mappings().first()
-        if existing is None:
-            if password is None:
-                temporary = secrets.token_urlsafe(12)
-            mentor_id = database.insert_user(connection, username, auth.hash_password(password or temporary),
-                                             "mentor", name)
-            created = True
-        elif existing["role"] in ("teacher", "mentor"):
-            mentor_id, created = existing["id"], False
-        else:
-            raise ApiError(409, "role_conflict", "That username belongs to an account that cannot be a mentor.")
-        connection.execute(
-            database.upsert(connection, T.classroom_mentors)
-            .values(classroom_id=classroom["id"], user_id=mentor_id)
-            .on_conflict_do_nothing(index_elements=["classroom_id", "user_id"])
-        )
+        mentor_id, created = service.add_mentor(connection, classroom, username, name, password_hash, link)
         mentor = next(item for item in service.mentors_out(connection, classroom) if item["id"] == mentor_id)
     body = {"mentor": mentor, "created": created}
-    if temporary:
+    if created and temporary:
         body["temporary_password"] = temporary  # shown once, never stored in clear
     return jsonify(body), 201 if created else 200
 

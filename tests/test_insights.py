@@ -137,13 +137,13 @@ def test_overall_and_backlogs():
     area_rows = insights.areas(MATH_WEAK)
     result = insights.overall(MATH_WEAK, area_rows)
     # (40 + 48 + 45 + 39 + 70 + 62 + 60) / 7 = 364 / 7 = 52.0
-    assert result == {"average": 52.0, "backlogs": 1, "risk": "high", "subjects": 7}
+    assert result == {"average": 52.0, "backlogs": 1, "risk": "high", "subjects": 7, "pending": 0}
     assert insights.backlogs(MATH_WEAK) == [{"code": "M4", "title": "M4", "semester": 4}]
 
 
 def test_no_marks():
     profile = insights.build_profile([], [{"code": "X", "title": "X", "semester": 6, "areas": ["theory"]}])
-    assert profile["overall"] == {"average": None, "backlogs": 0, "risk": None, "subjects": 0}
+    assert profile["overall"] == {"average": None, "backlogs": 0, "risk": None, "subjects": 0, "pending": 0}
     assert profile["areas"] == [] and profile["forecast"] == [] and profile["semesters"] == []
     assert profile["headline"].startswith("No marks yet.")
 

@@ -10,6 +10,11 @@ Any of them may be missing or half written (they are produced by another
 tool): a missing file gives an empty catalogue (or the built-in journey
 templates) and a logged warning, and bad rows are skipped and counted.
 
+Marks maxima (data/vtu/SOURCES.md, "How rows were built"): `see_max` is empty
+where the scheme prints "--", i.e. the course has no semester-end exam, so an
+empty see_max means 0. A value that is not a whole number from 0 to 200 makes
+the row unusable (it is skipped, never quietly replaced by 50).
+
 Branches and templates are small and kept in memory. Subjects can be tens of
 thousands of rows, so they live in the `subjects` table. The table is
 re-filled (in one transaction, with bulk inserts) only when the SHA-256 of
@@ -38,6 +43,13 @@ _CODE = re.compile(r"^[A-Z0-9]{1,20}$")
 _SCHEME = re.compile(r"^[0-9A-Z]{2,8}$")
 _BRANCH = re.compile(r"^[A-Z0-9]{1,16}$")
 CATALOGUE_HASH_KEY = "catalogue_subjects_sha256"
+# Part of the stored hash: when the rules for reading rows change, every
+# database re-syncs its subjects table even if subjects.csv did not change.
+PARSER_VERSION = "2"
+MARKS_MAX = 200
+# Summary lines of a scheme table that a PDF extractor can mistake for a
+# course: "Total", "TOTAL CREDITS", "Grand total", "Sub-total marks", ...
+_SUMMARY_TITLE = re.compile(r"^(grand\s+|sub[\s-]?)?totals?(\s+(credits?|marks|hours))?\s*:?$", re.IGNORECASE)
 
 # Pass rules per scheme: minimum CIE %, minimum SEE %, minimum total %.
 # Taken from VTU's regulations for each scheme (quoted and cited in
@@ -66,23 +78,33 @@ def pass_rule(scheme):
 
 
 def grade(cie, see, cie_max, see_max, scheme):
-    """Return (total, result) for one subject.
+    """Return (total, result) for one subject; result is "pass", "fail" or "pending".
 
     total is a percentage of the subject's maximum: (cie + see) / (cie_max +
     see_max) x 100, which is simply cie + see for the usual 50 + 50 split.
-    Without a SEE mark (see is None, or the subject has no SEE) total =
-    cie / cie_max x 100 and only the CIE minimum applies.
+
+    * A CIE-only subject (see_max 0): total = cie / cie_max x 100, and only
+      the CIE minimum decides pass or fail.
+    * A subject WITH a semester-end exam but no SEE mark yet: nothing is
+      decided. total = the CIE percentage (provisional, see is_provisional),
+      result "pending" when the CIE minimum is met, and "fail" only when it
+      is not (VTU does not let the student sit the exam then).
     """
     min_cie, min_see, min_total = pass_rule(scheme)
     cie_percent = 100.0 * cie / cie_max if cie_max else 0.0
-    if see is None or not see_max:
-        total = cie_percent
-        passed = cie_percent >= min_cie
-    else:
-        total = 100.0 * (cie + see) / (cie_max + see_max)
-        see_percent = 100.0 * see / see_max
-        passed = cie_percent >= min_cie and see_percent >= min_see and total >= min_total
+    if not see_max:
+        return round(cie_percent, 1), ("pass" if cie_percent >= min_cie else "fail")
+    if see is None:
+        return round(cie_percent, 1), ("pending" if cie_percent >= min_cie else "fail")
+    total = 100.0 * (cie + see) / (cie_max + see_max)
+    see_percent = 100.0 * see / see_max
+    passed = cie_percent >= min_cie and see_percent >= min_see and total >= min_total
     return round(total, 1), ("pass" if passed else "fail")
+
+
+def is_provisional(see, see_max):
+    """True when the total is only the CIE part of a subject that has an SEE."""
+    return see is None and bool(see_max)
 
 
 # --------------------------------------------------------------------------
@@ -124,9 +146,22 @@ def _read_csv_rows(path):
 def _int_or(value, default, low, high):
     try:
         number = int(float(value))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
     return number if low <= number <= high else default
+
+
+def _marks_maximum(value):
+    """A cie_max/see_max cell: a whole number 0..MARKS_MAX, None if blank, or raise ValueError."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if not re.fullmatch(r"[0-9]{1,3}(\.0+)?", text):
+        raise ValueError("not a whole number")
+    number = int(float(text))
+    if number > MARKS_MAX:
+        raise ValueError("out of range")
+    return number
 
 
 def _float_or_none(value):
@@ -151,19 +186,44 @@ def parse_areas(value):
     return seen[:2]
 
 
-def parse_subject_row(row):
-    """One subjects.csv row as a table row, or None if it is unusable."""
+def parse_subject_row(row, reasons=False):
+    """One subjects.csv row as a table row, or None if it is unusable.
+
+    With reasons=True returns (row or None, reason or None) instead.
+    """
+    subject, problem = _parse_subject_row(row)
+    return (subject, problem) if reasons else subject
+
+
+def _parse_subject_row(row):
     scheme = row.get("scheme", "").upper()
     branch = row.get("branch", "").upper()
     code = row.get("code", "").upper().replace(" ", "")
     title = " ".join(row.get("title", "").split())[:200]
     semester = _int_or(row.get("semester"), None, 1, 8)
     if not (_SCHEME.match(scheme) and _BRANCH.match(branch) and _CODE.match(code) and title and semester):
-        return None
-    cie_max = _int_or(row.get("cie_max"), 50, 0, 200)
-    see_max = _int_or(row.get("see_max"), 50, 0, 200)
+        return None, "bad scheme, branch, code, title or semester"
+    if _SUMMARY_TITLE.match(title):
+        return None, "a total/summary line, not a course"
+    try:
+        cie_max = _marks_maximum(row.get("cie_max"))
+        see_max = _marks_maximum(row.get("see_max"))
+    except ValueError:
+        return None, "cie_max or see_max is not a whole number from 0 to 200"
+    # Empty see_max = the scheme prints "--": no semester-end exam.
+    see_max = 0 if see_max is None else see_max
+    if cie_max is None:
+        # SOURCES.md never describes an empty cie_max (the current file has
+        # none). Treat it as unknown: assume the usual 50 only where that is
+        # the only reading that fits (no SEE, or a 50-mark SEE); otherwise the
+        # row cannot be graded and is skipped.
+        if see_max not in (0, 50):
+            return None, "cie_max is empty"
+        cie_max = 50
     if cie_max == 0:
-        return None
+        # SEE-only courses (one audit row in the 2022 BT scheme) cannot be
+        # graded by the CIE-based rules; they are skipped.
+        return None, "cie_max is 0"
     return {
         "scheme": scheme,
         "branch": branch,
@@ -176,7 +236,7 @@ def parse_subject_row(row):
         "elective": _flag(row.get("elective")),
         "cie_max": cie_max,
         "see_max": see_max,
-    }
+    }, None
 
 
 def parse_branch_row(row):
@@ -241,9 +301,20 @@ def builtin_template(area):
     }
 
 
+URL_RULE = ("Must be an http:// or https:// link of at most 500 characters, "
+            "using only plain keyboard characters (no spaces).")
+
+
 def is_http_url(value, max_length=500):
+    """An http(s) link of at most max_length characters, printable ASCII only (0x21-0x7E).
+
+    No spaces, control characters or invisible Unicode marks (for example
+    right-to-left overrides), which could disguise where a link goes.
+    """
     value = str(value or "")
-    return len(value) <= max_length and re.match(r"^https?://[^\s/$.?#][^\s]*$", value, re.IGNORECASE) is not None
+    return (len(value) <= max_length
+            and re.fullmatch(r"https?://[!-~]+", value, re.IGNORECASE) is not None
+            and value.split("://", 1)[1][:1] not in "/$.?#")
 
 
 def _parse_template(item):
@@ -379,16 +450,19 @@ class Catalogue:
 
     def _sync(self, engine):
         rows, digest = _read_csv_rows(self.subjects_path)
-        digest = digest or "missing"
+        digest = f"{digest or 'missing'}:v{PARSER_VERSION}"
         if database.get_meta(engine, CATALOGUE_HASH_KEY) == digest:
             return False
 
-        parsed, seen, skipped = [], set(), 0
+        parsed, seen, skipped, reasons = [], set(), 0, {}
         for row in rows:
-            subject = parse_subject_row(row)
+            subject, problem = parse_subject_row(row, reasons=True)
             key = subject and (subject["scheme"], subject["branch"], subject["code"])
-            if subject is None or key in seen:
+            if subject is not None and key in seen:
+                problem = "duplicate scheme + branch + code"
+            if problem:
                 skipped += 1
+                reasons[problem] = reasons.get(problem, 0) + 1
                 continue
             seen.add(key)
             parsed.append(subject)
@@ -407,6 +481,8 @@ class Catalogue:
                 connection.execute(database.subjects.insert(), parsed[start:start + 5000])
             database._set_meta(connection, CATALOGUE_HASH_KEY, digest)
         logger.info("Catalogue synced: %d subjects (%d rows skipped).", len(parsed), skipped)
+        for problem, count in sorted(reasons.items()):
+            logger.info("Catalogue rows skipped (%s): %d", problem, count)
         return True
 
 

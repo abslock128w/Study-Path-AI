@@ -150,6 +150,10 @@ def parse_strict_number(value, low, high):
     """
     if isinstance(value, bool) or value is None:
         raise ValueError("must be a number")
+    if isinstance(value, int) and not low <= value <= high:
+        # Checked before float(): a JSON integer with hundreds of digits
+        # cannot be turned into a float at all (OverflowError).
+        raise ValueError(f"must be between {low:g} and {high:g}")
     if isinstance(value, (int, float)):
         number = float(value)
     elif isinstance(value, str):
@@ -227,7 +231,20 @@ class Form:
         return int(number)
 
     def identifier(self, name, required=False):
-        return self.integer(name, 1, MAX_ID, required=required)
+        """An id: a whole number from 1 to MAX_ID. Larger numbers cannot name anything."""
+        value = self.data.get(name)
+        if value is None or value == "":
+            if required:
+                self.error(name, "This field is required.")
+            return None
+        try:
+            number = parse_strict_number(value, 1, MAX_ID)
+        except ValueError:
+            number = None
+        if number is None or number != int(number):
+            self.error(name, "Not a known id.")
+            return None
+        return int(number)
 
     def boolean(self, name, default=None):
         value = self.data.get(name)
@@ -252,14 +269,14 @@ class Form:
         return value
 
     def url(self, name):
-        """An optional http(s) URL of at most 500 characters ("" or None = no URL)."""
-        from backend.catalogue import is_http_url
+        """An optional link ("" or None = no link); rules in catalogue.is_http_url."""
+        from backend.catalogue import URL_RULE, is_http_url
 
         value = self.data.get(name)
         if value is None or (isinstance(value, str) and not value.strip()):
             return ""
         if not isinstance(value, str) or not is_http_url(value.strip(), URL_MAX_LENGTH):
-            self.error(name, f"Must be an http:// or https:// link of at most {URL_MAX_LENGTH} characters.")
+            self.error(name, URL_RULE)
             return ""
         return value.strip()
 
@@ -294,10 +311,9 @@ class Form:
             try:
                 number = parse_strict_number(item, 1, MAX_ID)
             except ValueError:
-                self.error(name, "Every id must be a whole number.")
-                return []
-            if number != int(number):
-                self.error(name, "Every id must be a whole number.")
+                number = None
+            if number is None or number != int(number):
+                self.error(name, "Every id must be a known id (a whole number).")
                 return []
             if int(number) not in ids:
                 ids.append(int(number))

@@ -8,15 +8,16 @@ import io
 import re
 import unicodedata
 import zipfile
+from datetime import timedelta
 from urllib.parse import quote
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, exists, func, select
 from sqlalchemy.exc import IntegrityError
 
 import database
 import insights
 from backend import access
-from backend.catalogue import STEP_KINDS, is_http_url
+from backend.catalogue import STEP_KINDS, URL_RULE, is_http_url
 from backend.classrooms import _user_names, marks_by_student, subject_index
 from backend.errors import ApiError
 from backend.security import clean_text
@@ -25,6 +26,9 @@ from backend.validation import DESCRIPTION_MAX_LENGTH, NAME_MAX_LENGTH, TITLE_MA
 T = database
 MAX_STEPS = 30
 AUTO_ASSIGNER = "StudyPath"
+# A file uploaded but never attached to a step or an assignment is deleted
+# at the next upload in its classroom once it is this old.
+UNUSED_FILE_GRACE = timedelta(hours=24)
 
 
 # --------------------------------------------------------------------------
@@ -85,8 +89,35 @@ def _content_matches(data, check):
     return "[Content_Types].xml" in names and any(name.startswith(check) for name in names)
 
 
-def store_file(connection, classroom, user, file_storage, max_bytes):
-    """Check an upload (extension AND content) and keep it in the files table."""
+def _unreferenced():
+    """WHERE clause: files no journey step and no assignment points to."""
+    return and_(
+        ~exists(select(T.journey_steps.c.id).where(T.journey_steps.c.file_id == T.files.c.id)),
+        ~exists(select(T.assignments.c.id).where(T.assignments.c.file_id == T.files.c.id)),
+    )
+
+
+def drop_unused_files(connection, file_ids):
+    """Delete those of these files that nothing points to any more (their last reference went)."""
+    file_ids = {file_id for file_id in file_ids if file_id}
+    if file_ids:
+        connection.execute(T.files.delete().where(T.files.c.id.in_(file_ids), _unreferenced()))
+
+
+def _purge_stale_files(connection, classroom_id):
+    """Delete this classroom's files that were never attached (or were left over) for a day."""
+    cutoff = database.utcnow() - UNUSED_FILE_GRACE
+    connection.execute(T.files.delete().where(
+        T.files.c.classroom_id == classroom_id, T.files.c.created_at < cutoff, _unreferenced(),
+    ))
+
+
+def store_file(connection, classroom, user, file_storage, max_bytes, quota_bytes):
+    """Check an upload (extension AND content) and keep it in the files table.
+
+    The classroom's files together may use at most quota_bytes (413
+    storage_full); old unused files are cleared out first.
+    """
     if file_storage is None or not file_storage.filename:
         raise ApiError(400, "no_file", "No file uploaded.", fields={"file": "Choose a file."})
     name = clean_file_name(file_storage.filename)
@@ -102,6 +133,16 @@ def store_file(connection, classroom, user, file_storage, max_bytes):
     content_type, check = FILE_TYPES[extension]
     if not _content_matches(data, check):
         raise ApiError(415, "file_content_mismatch", "The file's content does not match its extension.")
+    # Lock the classroom row (PostgreSQL; SQLite already holds the write
+    # lock), so two uploads at once cannot both fit under the quota.
+    connection.execute(select(T.classrooms.c.id).where(T.classrooms.c.id == classroom["id"]).with_for_update())
+    _purge_stale_files(connection, classroom["id"])
+    used = connection.execute(
+        select(func.coalesce(func.sum(T.files.c.size), 0)).where(T.files.c.classroom_id == classroom["id"])
+    ).scalar()
+    if int(used) + len(data) > quota_bytes:
+        raise ApiError(413, "storage_full",
+                       "This class has used its file space. Delete old assignments or files first.")
     file_id = connection.execute(T.files.insert().values(
         classroom_id=classroom["id"], name=name, content_type=content_type, size=len(data), data=data,
         uploaded_by=user["id"], created_at=database.utcnow(),
@@ -162,7 +203,7 @@ def parse_steps(value, minimum=1):
         if kind not in STEP_KINDS:
             fields[f"{prefix}.kind"] = "Must be one of: " + ", ".join(STEP_KINDS) + "."
         if not isinstance(url, str) or (url.strip() and not is_http_url(url.strip(), URL_MAX_LENGTH)):
-            fields[f"{prefix}.resource_url"] = f"Must be an http:// or https:// link (at most {URL_MAX_LENGTH})."
+            fields[f"{prefix}.resource_url"] = URL_RULE
         if not isinstance(label, str) or len(label) > NAME_MAX_LENGTH:
             fields[f"{prefix}.resource_label"] = f"At most {NAME_MAX_LENGTH} characters."
         for name, number_value in (("id", step_id), ("file_id", file_id)):
@@ -210,10 +251,15 @@ def steps_of(connection, journey_ids):
 
 
 def replace_steps(connection, journey, steps):
-    """The list is the new order. Steps sent with their id keep progress; the rest are deleted."""
-    current = {row[0] for row in connection.execute(
-        select(T.journey_steps.c.id).where(T.journey_steps.c.journey_id == journey["id"])
-    )}
+    """The list is the new order. Steps sent with their id keep progress; the rest are deleted.
+
+    A file that was attached only to a step that is removed (or now points to
+    another file) is deleted with it.
+    """
+    old_files = dict(connection.execute(
+        select(T.journey_steps.c.id, T.journey_steps.c.file_id).where(T.journey_steps.c.journey_id == journey["id"])
+    ).all())
+    current = set(old_files)
     sent_ids = [step["id"] for step in steps if step["id"] is not None]
     if any(step_id not in current for step_id in sent_ids) or len(sent_ids) != len(set(sent_ids)):
         raise ApiError(400, "validation_error", "A step id does not belong to this journey.",
@@ -231,6 +277,7 @@ def replace_steps(connection, journey, steps):
             connection.execute(T.journey_steps.update().where(T.journey_steps.c.id == step["id"]).values(**values))
         else:
             connection.execute(T.journey_steps.insert().values(journey_id=journey["id"], **values))
+    drop_unused_files(connection, old_files.values())
 
 
 # --------------------------------------------------------------------------
@@ -340,15 +387,19 @@ def journey_detail(connection, journey, user, role):
 
 def delete_journey(connection, journey):
     step_ids = select(T.journey_steps.c.id).where(T.journey_steps.c.journey_id == journey["id"])
+    file_ids = [row[0] for row in connection.execute(
+        select(T.journey_steps.c.file_id).where(T.journey_steps.c.journey_id == journey["id"])
+    )]
     connection.execute(T.step_progress.delete().where(T.step_progress.c.step_id.in_(step_ids)))
     connection.execute(T.journey_steps.delete().where(T.journey_steps.c.journey_id == journey["id"]))
     connection.execute(T.journey_assignments.delete().where(T.journey_assignments.c.journey_id == journey["id"]))
     connection.execute(T.journeys.delete().where(T.journeys.c.id == journey["id"]))
+    drop_unused_files(connection, file_ids)
 
 
 def weak_students(connection, classroom, student_rows, area):
     index = subject_index(connection, classroom)
-    all_marks = marks_by_student(connection, [row["id"] for row in student_rows], index)
+    all_marks = marks_by_student(connection, [row["id"] for row in student_rows], index, classroom["scheme"])
     return [row for row in student_rows if area in insights.summarise(all_marks[row["id"]])["weak_areas"]]
 
 
@@ -366,16 +417,28 @@ def assign_journey(connection, journey, classroom, user, role, student_ids, weak
             chosen.update({row["id"]: row for row in pool})
         elif weak_area:
             chosen.update({row["id"]: row for row in weak_students(connection, classroom, pool, weak_area)})
-    already = {row[0] for row in connection.execute(
-        select(T.journey_assignments.c.student_id).where(T.journey_assignments.c.journey_id == journey["id"])
-    )}
-    new_ids = [student_id for student_id in chosen if student_id not in already]
     now = database.utcnow()
-    if new_ids:
-        connection.execute(T.journey_assignments.insert(), [
-            {"journey_id": journey["id"], "student_id": student_id, "assigned_by": user["id"], "assigned_at": now}
-            for student_id in new_ids
-        ])
+    # The read of who already has it and the insert are two statements: a
+    # parallel assignment can slip in between and the primary key refuses
+    # the duplicate. Then the savepoint is undone and the counts done again.
+    for attempt in range(3):
+        try:
+            with connection.begin_nested():
+                already = {row[0] for row in connection.execute(
+                    select(T.journey_assignments.c.student_id)
+                    .where(T.journey_assignments.c.journey_id == journey["id"])
+                )}
+                new_ids = [student_id for student_id in chosen if student_id not in already]
+                if new_ids:
+                    connection.execute(T.journey_assignments.insert(), [
+                        {"journey_id": journey["id"], "student_id": student_id, "assigned_by": user["id"],
+                         "assigned_at": now}
+                        for student_id in new_ids
+                    ])
+            break
+        except IntegrityError:
+            if attempt == 2:
+                raise
     return {"assigned": len(new_ids), "already": len(chosen) - len(new_ids)}
 
 
@@ -383,10 +446,16 @@ def assign_journey(connection, journey, classroom, user, role, student_ids, weak
 # Journeys (student)
 # --------------------------------------------------------------------------
 
+# A student who is weak everywhere should not open their page to eight journeys:
+# the built-in ones cover only their weakest areas. Staff can always assign more.
+AUTO_JOURNEY_AREAS = 3
+
+
 def ensure_auto_journeys(connection, student, classroom, catalogue):
-    """Give the student the built-in journey of every weak area that has no journey assigned."""
+    """Give the student the built-in journey of each of their weakest areas (at most
+    AUTO_JOURNEY_AREAS, lowest average first) that has no journey assigned."""
     index = subject_index(connection, classroom)
-    marks_list = marks_by_student(connection, [student["id"]], index)[student["id"]]
+    marks_list = marks_by_student(connection, [student["id"]], index, classroom["scheme"])[student["id"]]
     weak = insights.summarise(marks_list)["weak_areas"]
     if not weak:
         return 0
@@ -396,7 +465,7 @@ def ensure_auto_journeys(connection, student, classroom, catalogue):
         .where(T.journey_assignments.c.student_id == student["id"])
     )}
     added = 0
-    for area in weak:
+    for area in weak[:AUTO_JOURNEY_AREAS]:
         if area in covered:
             continue
         journey_id = _auto_journey(connection, classroom, area, catalogue)
@@ -624,10 +693,5 @@ def delete_assignment(connection, assignment):
     connection.execute(T.assignment_status.delete().where(T.assignment_status.c.assignment_id == assignment["id"]))
     connection.execute(T.assignment_targets.delete().where(T.assignment_targets.c.assignment_id == assignment["id"]))
     connection.execute(T.assignments.delete().where(T.assignments.c.id == assignment["id"]))
-    file_id = assignment["file_id"]
-    if file_id:
-        used = connection.execute(select(T.journey_steps.c.id).where(T.journey_steps.c.file_id == file_id)).first() \
-            or connection.execute(select(T.assignments.c.id).where(T.assignments.c.file_id == file_id)).first()
-        if not used:
-            connection.execute(T.files.delete().where(T.files.c.id == file_id))
+    drop_unused_files(connection, [assignment["file_id"]])  # unless a step still uses it
 

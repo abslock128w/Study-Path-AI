@@ -142,8 +142,8 @@ def test_attacker_lockout_does_not_block_the_teacher_elsewhere(app):
     # The real teacher, from a clean address, still gets in with the right password...
     teacher = client_from(app, TEACHER_IP)
     assert login(teacher).status_code == 200
-    # ...and that success clears the counters of this username everywhere.
-    assert login(attacker).status_code == 200
+    # ...and that success clears only the teacher's own counter: the attacker stays locked.
+    assert login(attacker).status_code == 429
 
 
 def test_lock_is_per_client_and_stored_hashed(app):

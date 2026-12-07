@@ -143,7 +143,8 @@ def test_add_patch_delete_student(app):
     response = api.post(f"/api/classrooms/{setup.cid}/students", {"usn": "1sp23cs020", "name": "  Gita   Iyer "})
     assert response.status_code == 201
     student = response.get_json()["student"]
-    assert student == {"id": student["id"], "usn": "1SP23CS020", "name": "Gita Iyer", "joined": False, "mentor": None}
+    assert student == {"id": student["id"], "usn": "1SP23CS020", "name": "Gita Iyer", "joined": False,
+                       "joined_at": None, "needs_invite": False, "mentor": None}
     duplicate = api.post(f"/api/classrooms/{setup.cid}/students", {"usn": "1SP23CS020", "name": "X"})
     assert duplicate.status_code == 409 and duplicate.get_json()["code"] == "duplicate_usn"
     assert api.post(f"/api/classrooms/{setup.cid}/students", {"usn": "1-2", "name": "X"}).status_code == 400
@@ -216,8 +217,12 @@ def test_add_mentor_creates_account_with_temporary_password(app):
 def test_add_mentor_rules(app):
     setup = Setup(app)
     api = setup.teacher
-    make_user(app, "otherteacher", "teacher")
-    added = api.post(f"/api/classrooms/{setup.cid}/mentors", {"username": "otherteacher"})
+    make_user(app, "otherteacher", "teacher", name="Prof. Other")
+    # An existing account is never silently taken over: the caller must ask to link it.
+    refused = api.post(f"/api/classrooms/{setup.cid}/mentors", {"username": "otherteacher", "password": "x" * 12})
+    assert refused.status_code == 409 and refused.get_json()["code"] == "username_exists"
+    assert refused.get_json()["details"] == {"name": "Prof. Other", "role": "teacher"}
+    added = api.post(f"/api/classrooms/{setup.cid}/mentors", {"username": "otherteacher", "link": True})
     assert added.status_code == 200 and added.get_json()["created"] is False
     response = api.post(f"/api/classrooms/{setup.cid}/mentors", {"username": "1SP23CS001"})
     assert response.status_code == 409 and response.get_json()["code"] == "role_conflict"
@@ -248,14 +253,14 @@ def test_auto_assign_splits_evenly_in_usn_order(app):
     api = teacher(app)
     cid = create_classroom(api)["id"]
     import_roster(api, cid, [(f"1SP23CS{index:03}", f"Student {index}") for index in range(1, 8)])
-    for name in ("m1", "m2", "m3"):
+    for name in ("mt1", "mt2", "mt3"):
         api.post(f"/api/classrooms/{cid}/mentors", {"username": name, "password": STAFF_PASSWORD})
     result = api.post(f"/api/classrooms/{cid}/mentors/auto-assign", {}).get_json()
     assert result["assigned"] == 7 and result["unassigned"] == 0
     assert [group["students"] for group in result["groups"]] == [3, 2, 2]
     roster = students_by_usn(api, cid)
     owners = [roster[f"1SP23CS{index:03}"]["mentor"]["name"] for index in range(1, 8)]
-    assert owners == ["m1", "m1", "m1", "m2", "m2", "m3", "m3"]  # contiguous USN blocks
+    assert owners == ["mt1", "mt1", "mt1", "mt2", "mt2", "mt3", "mt3"]  # contiguous USN blocks
 
     # Nothing left to assign; then reassign everyone with groups of at most 2.
     assert api.post(f"/api/classrooms/{cid}/mentors/auto-assign", {}).get_json()["assigned"] == 0
@@ -292,17 +297,18 @@ def test_marks_import_validates_every_row(app):
     assert body["imported"] == 2 and body["updated"] == 1
     errors = {(item["row"], item["code"]) for item in body["errors"]}
     assert errors == {(3, "invalid_mark"), (4, "invalid_mark"), (5, "invalid_mark"), (6, "invalid_mark"),
-                      (7, "unknown_student"), (8, "unknown_student"), (10, "invalid_mark")}
+                      (7, "unknown_student"), (8, "unknown_student"), (10, "see_not_expected")}
     echoed = next(item for item in body["errors"] if item["row"] == 8)
     assert echoed["usn"] == "'=HYPERLINK(1)"
     assert body["error_count"] == 7 and body["unknown_subjects"] == []
 
     grid = setup.teacher.get(f"/api/classrooms/{setup.cid}/marks?semester=1").get_json()
     asha = next(row for row in grid["rows"] if row["usn"] == "1SP23CS001")
-    assert asha["marks"]["BMATS101"] == {"cie": 25, "see": 20, "total": 45.0, "result": "pass"}
+    assert asha["marks"]["BMATS101"] == {"cie": 25, "see": 20, "total": 45.0, "result": "pass", "provisional": False}
     sem6 = setup.teacher.get(f"/api/classrooms/{setup.cid}/marks?semester=6").get_json()
     chitra = next(row for row in sem6["rows"] if row["usn"] == "1SP23CS003")
-    assert chitra["marks"]["BCS685"] == {"cie": 80, "see": None, "total": 80.0, "result": "pass"}
+    assert chitra["marks"]["BCS685"] == {"cie": 80, "see": None, "total": 80.0, "result": "pass",
+                                         "provisional": False}  # CIE-only: final, not provisional
 
 
 def test_marks_import_ignores_extra_columns_and_requires_its_own(app):
@@ -379,7 +385,7 @@ def test_profile_for_staff(app):
                                                "scheme": "2022", "semester": 6, "section": "A"}
     assert profile["student"]["mentor"] == {"id": setup.mentor1["id"], "name": "Prof. Meera N"}
     assert profile["headline"] == "Mathematics is holding you back: 37% across 2 subjects, against 72% everywhere else."
-    assert profile["overall"] == {"average": 54.0, "backlogs": 1, "risk": "high", "subjects": 4}
+    assert profile["overall"] == {"average": 54.0, "backlogs": 1, "risk": "high", "subjects": 4, "pending": 0}
     assert profile["backlogs"] == [{"code": "BMATS101", "title": "Mathematics-I for CSE Stream", "semester": 1}]
     forecast = profile["forecast"]
     assert [item["code"] for item in forecast] == ["BCS602", "BCS601", "BCS613A", "BCS685"]
@@ -457,11 +463,16 @@ def test_reset_access_lets_the_student_join_again(app):
     setup = Setup(app)
     student_id = setup.sid("1SP23CS001")
     assert setup.student1.get("/api/me").status_code == 200
-    assert setup.teacher.post(f"/api/students/{student_id}/reset-access").get_json() == {"ok": True}
+    reset = setup.teacher.post(f"/api/students/{student_id}/reset-access").get_json()
+    assert reset["ok"] is True and len(reset["rejoin_code"]) == 9 and reset["rejoin_code"][4] == "-"
     assert setup.student1.get("/api/me").status_code == 401  # login and sessions are gone
     assert database.get_user_by_username(app.extensions["db"], "1SP23CS001") is None
     fresh = anonymous(app)
-    assert join(fresh, setup.classroom["join_code"], "1SP23CS001", password="a-new-password-1").status_code == 200
+    body = {"join_code": setup.classroom["join_code"], "usn": "1SP23CS001", "password": "a-new-password-1",
+            "invite": reset["rejoin_code"].lower().replace("-", "")}  # any case, dash optional
+    joined = fresh.post("/api/auth/join", body)
+    assert joined.status_code == 200
+    fresh.csrf = joined.get_json()["csrf_token"]
     assert fresh.get("/api/me").get_json()["overall"]["subjects"] == 4  # marks kept
 
 
@@ -544,6 +555,6 @@ def test_two_teachers_have_separate_classrooms(app):
     mine = create_classroom(other, name="ECE 3B")
     assert setup.teacher.get(f"/api/classrooms/{mine['id']}").status_code == 404
     # A teacher added as mentor of someone else's classroom sees it as a mentor.
-    setup.teacher.post(f"/api/classrooms/{setup.cid}/mentors", {"username": "teacher2"})
+    setup.teacher.post(f"/api/classrooms/{setup.cid}/mentors", {"username": "teacher2", "link": True})
     listed = other.get("/api/classrooms").get_json()["classrooms"]
     assert [(item["id"], item["my_role"]) for item in listed] == [(mine["id"], "class_teacher"), (setup.cid, "mentor")]
