@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>App UI kit · dev harness</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#07080a">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <!-- Harness-only layout helpers (styles may be inline under the CSP; scripts may not). -->
+  <style>
+    .kit-block { display: grid; gap: 16px; margin-bottom: clamp(36px, 5vw, 64px); }
+    .kit-block__title { color: var(--app-hint); padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+    .kit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .kit-form { display: grid; gap: 18px; max-width: 520px; }
+    .kit-muted { color: var(--muted); }
+    .kit-load { min-height: 170px; }
+  </style>
+  <script src="/js/app/preboot.js"></script>
+</head>
+<body>
+  <div class="grain" aria-hidden="true"></div>
+  <!-- Everything else is built by app-kit.js with the kit, exactly as /me and /classroom will be. -->
+  <script src="/vendor/gsap/gsap.min.js" defer></script>
+  <script type="module" src="/dev/app-kit.js"></script>
+</body>
+</html>
