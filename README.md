@@ -7,6 +7,11 @@ which performance band they are heading for (Low, Average, Good or Excellent), e
 prediction up or down, and builds a week-by-week learning plan. Teachers get a private console for scoring a
 whole class from a spreadsheet.
 
+Around that sits a **classroom**: a class teacher creates a class for a VTU scheme and branch, students join it
+with a code, mentors each look after about twenty students, marks come in by CSV with real VTU subject codes, and
+every student sees what they are weak at, which coming subjects are likely to be hard, and a step-by-step
+**journey** their teacher gave them to fix it.
+
 > The training data is **synthetic**. No real student is in it. See [reports/MODEL_CARD.md](reports/MODEL_CARD.md)
 > for what the numbers do and do not mean.
 
@@ -17,6 +22,10 @@ whole class from a spreadsheet.
 | **Public site** (`/`) | A scroll-driven, animated experience. 10,000 simulated students are drawn as a live 3D particle cohort that rearranges itself as the story is told. The instrument section runs a real prediction and shows the outcome, class probabilities, the reasons, advisories and a learning plan. |
 | **What-if simulator** | Changes one habit at a time (attendance, study hours, backlogs) and shows how the prediction moves. |
 | **Model section** | Compares all 11 trained models, shows the confusion matrix, the accuracy ceiling and which inputs matter most. |
+| **Sign in and join** (`/login`, `/join`) | One sign-in for students, mentors and teachers. A student joins with the class code from their teacher and their USN, and chooses a password. Only USNs on that class's roster can join. |
+| **Student page** (`/me`) | Marks for every semester by subject, weak and strong subject areas, a forecast for the subjects coming up, the journeys assigned to them (complete a step to unlock the next) and assignments with files. |
+| **Classroom workspace** (`/classroom`) | For class teachers and mentors: create a class, import the roster, add mentors and spread students across them, upload marks, see who needs attention, build and assign journeys, set assignments. A mentor sees only their own students. |
+| **VTU catalogue** | 17,120 subjects across the 2018, 2021, 2022 and 2025 schemes and every branch, with credits and maximum marks. A class sees only the subjects of its own scheme and branch. Sources are listed in [data/vtu/SOURCES.md](data/vtu/SOURCES.md). |
 | **Teacher console** (`/console`) | Sign-in required. Upload a CSV or Excel file of up to 20,000 students, filter and search the results, download them, and browse the history of single predictions. |
 | **API** (`/api/...`) | JSON endpoints behind the site. Listed below. |
 
@@ -64,13 +73,56 @@ Other account commands:
 To choose the first account yourself, set `STUDYPATH_ADMIN_USER` and `STUDYPATH_ADMIN_PASSWORD` before the first
 start. All settings are documented in [.env.example](.env.example); copy it to `.env` to use it.
 
+### Try the classroom with demo data
+
+This creates a class "CSE 6A" (2022 scheme, Computer Science) with 60 students, 3 mentors, marks for five
+semesters, a journey and two assignments. The demo accounts and their passwords are written to
+`instance/demo_credentials.txt`.
+
+```bash
+.venv/bin/python backend/manage.py seed-demo
+```
+
+Sign in at <http://127.0.0.1:5050/login> as the demo teacher, a mentor or one of the students. To start from
+your own class instead, sign in as a teacher and open <http://127.0.0.1:5050/classroom>.
+
+### How a class is set up
+
+1. The class teacher creates the class: name, scheme, branch and current semester.
+2. They import the roster as CSV (`usn,name` and optionally `mentor`) and add mentors. "Auto-assign" spreads the
+   students evenly, for example 20 each for 60 students and 3 mentors.
+3. They give students the class code. Each student opens `/join`, enters the code and their USN, and chooses a
+   password.
+4. For each semester the teacher downloads a marks template (the roster and that semester's subject codes),
+   fills in CIE and SEE marks and uploads it.
+5. The app works out each student's subject areas (mathematics, programming, electronics and so on), marks them
+   weak, watch, steady or strong, and forecasts the subjects still to come from the marks in the same area.
+6. The teacher or mentor builds a journey (from a template or from scratch), edits its steps and gives it to one
+   student, to everyone weak in an area, or to the whole class.
+
 ### Tests
 
 ```bash
 .venv/bin/python -m pytest -q
 ```
 
-The suite has 222 tests covering sign-in, CSRF, access control, validation, uploads, headers and the model.
+The suite has 528 tests covering sign-in, CSRF, access control for every role, validation, uploads, headers, the
+classroom features, both databases and the model. To run it against PostgreSQL as well:
+
+```bash
+STUDYPATH_TEST_DATABASE_URL=postgresql://localhost/studypath_test .venv/bin/python -m pytest -q
+```
+
+## Hosting
+
+The site is set up for [Vercel](https://vercel.com) with a [Neon](https://neon.tech) PostgreSQL database. The
+whole procedure, the settings and the limits are in [docs/deploy.md](docs/deploy.md). In short:
+
+```bash
+scripts/deploy_vercel.sh --prod
+```
+
+Locally the app keeps using a SQLite file. It switches to PostgreSQL when `DATABASE_URL` is set.
 
 ## The model
 
@@ -118,6 +170,14 @@ Figures are written to `reports/figures/`. The full write-up, including calibrat
 | `POST /api/auth/login`, `POST /api/auth/logout` | public / signed in | Sign in and out |
 | `POST /api/batch` | teacher | Score an uploaded CSV or XLSX file |
 | `GET /api/history`, `GET /api/stats` | teacher | Saved predictions and summary |
+| `POST /api/auth/join`, `POST /api/auth/password` | public / signed in | Join a class with its code and a USN; change your password |
+| `GET /api/catalogue/...` | signed in | Schemes, branches and the subjects of one scheme, branch and semester |
+| `/api/classrooms/...`, `/api/students/...` | class teacher, mentor | Classes, roster, mentors, marks, student profiles |
+| `/api/journeys/...`, `/api/classrooms/:id/assignments` | class teacher, mentor | Journeys, their steps and who has them; assignments and files |
+| `GET /api/me`, `/api/me/journeys`, `/api/me/assignments` | student | The signed-in student's own marks, insights, journeys and assignments |
+
+The classroom endpoints, their access rules and the rules behind the insights are specified in
+[docs/classroom-api.md](docs/classroom-api.md).
 
 Example:
 
@@ -136,7 +196,11 @@ weak_subject, learning_style`. Optional: `name, usn, department, semester`. A 10
   passwords cannot lock the real teacher out.
 - **CSRF:** every request that changes something must carry the session's CSRF token.
 - **Access control:** batch upload, history and statistics are teacher-only. The public site can only run single
-  predictions.
+  predictions. In a classroom a student can read only their own data, a mentor only their own students, and a
+  class teacher only their own classes. Every rule lives in one file (`backend/access.py`) and a test walks
+  every endpoint as every role.
+- **Joining:** a student needs both the class code and a USN that the teacher put on the roster, and a USN can
+  be claimed once. A teacher can reset a student's access if they forget their password.
 - **Input validation:** every field is type- and range-checked. Uploads are limited in size, rows, columns and
   file type, and spreadsheets are checked for hostile structure before they are parsed.
 - **Bounded history:** only the latest 5,000 predictions are kept (`STUDYPATH_HISTORY_MAX_ROWS`). No name, address
@@ -159,13 +223,22 @@ run behind a production WSGI server such as gunicorn or waitress rather than the
 ## Project layout
 
 ```text
-backend/          Flask app: factory, config, auth, security headers, validation, batch, routes
-src/              Shared logic: database, features, explainability, learning plan, advisories
+backend/          Flask app: factory, config, auth, access rules, security headers, validation, batch,
+                  classrooms, journeys, catalogue, routes
+src/              Shared logic: database, insights and forecast, features, explainability, learning plan
+data/vtu/         VTU subject catalogue (subjects.csv, branches.csv) and its sources
+data/             Journey templates (journey_templates.json)
+docs/             Classroom API contract, interface kit notes, hosting guide
+scripts/          Deployment helpers
+wsgi.py           Entry point for hosting
 ml/               Data generator, training, figures, cohort export, trained model + metrics
 frontend/         Static site served by Flask (no build step)
-  css/            Design tokens, base components, site and console styles
+  css/            Design tokens, base components, site, console and app styles
   js/core/        Scroll, reveal, cursor, API client, 3D stage
-  js/sections/    One module per section of the page
+  js/sections/    One module per section of the public page
+  js/app/         Shared parts of the signed-in pages: shell, forms, tables, dialogs, backdrop
+  js/me/          Student page
+  js/classroom/   Classroom workspace
   js/gl/          WebGL2 particle cohort and signal orb (with canvas fallbacks)
   dev/            Stand-alone test pages for the two 3D scenes; served only when STUDYPATH_DEV_PAGES=1
   vendor/         GSAP and Lenis, self-hosted (licences in vendor/THIRD_PARTY.txt)
@@ -177,8 +250,9 @@ studypath-ai/     An earlier React prototype, kept for reference; not used by th
 
 ## Tech stack
 
-Python, Flask, flask-limiter, SQLite, pandas, NumPy, scikit-learn (training also uses CatBoost, XGBoost and
-matplotlib). Frontend: plain HTML, CSS and ES modules, WebGL2, GSAP and Lenis.
+Python, Flask, flask-limiter, SQLAlchemy Core on SQLite (local) or PostgreSQL (hosted, Neon), pandas, NumPy,
+scikit-learn (training also uses CatBoost, XGBoost and matplotlib). Frontend: plain HTML, CSS and ES modules,
+WebGL2, GSAP and Lenis. Hosting: Vercel.
 
 ## Limits to be honest about
 
@@ -186,3 +260,8 @@ matplotlib). Frontend: plain HTML, CSS and ES modules, WebGL2, GSAP and Lenis.
   anonymised student records.
 - A prediction is a prompt for a conversation with the student, not a verdict.
 - The Flask development server is for demos. Use a production server for anything public.
+- The forecast for coming subjects is a simple, explainable rule (the student's average in the same subject
+  area, pulled towards their overall average), not a trained model. It says where to look, not what will happen.
+- The VTU catalogue was compiled from published scheme documents. The 2017 and 2015 schemes are not included,
+  most 2025-scheme branches are published only up to semester 4, and open electives appear as placeholder rows.
+  Check a semester's subject list against your college's before uploading marks.
