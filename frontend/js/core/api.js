@@ -1,6 +1,6 @@
 // Thin wrapper around fetch for the Flask API. Same origin only.
 
-async function request(path, { method = 'GET', body, legacy } = {}) {
+async function request(path, { method = 'GET', body } = {}) {
   const options = {
     method,
     credentials: 'same-origin',
@@ -11,21 +11,14 @@ async function request(path, { method = 'GET', body, legacy } = {}) {
     options.body = JSON.stringify(body);
   }
 
-  const parse = async (res) => {
-    try {
-      return await res.json();
-    } catch {
-      return null;
-    }
-  };
-
-  let response = await fetch(path, options);
-  let data = await parse(response);
-  // Older builds of the backend exposed un-prefixed routes (and answered
-  // unknown paths with the HTML page), so retry there when we get no JSON.
-  if (legacy && (response.status === 404 || data === null)) {
-    response = await fetch(legacy, options);
-    data = await parse(response);
+  // One request, never an automatic retry: a repeated POST would save the same
+  // prediction twice.
+  const response = await fetch(path, options);
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
   }
 
   if (!response.ok || data === null) {
@@ -44,9 +37,8 @@ async function request(path, { method = 'GET', body, legacy } = {}) {
 }
 
 export const api = {
-  health: () => request('/api/health', { legacy: '/health' }),
-  model: () => request('/api/model', { legacy: '/model-info' }),
-  predict: (student) => request('/api/predict', { method: 'POST', body: student, legacy: '/predict' }),
-  simulate: (student) =>
-    request('/api/simulate', { method: 'POST', body: student, legacy: '/simulate-improvement' }),
+  health: () => request('/api/health'),
+  model: () => request('/api/model'),
+  predict: (student) => request('/api/predict', { method: 'POST', body: student }),
+  simulate: (student) => request('/api/simulate', { method: 'POST', body: student }),
 };

@@ -828,6 +828,14 @@ main,
   gap: 10px;
 }
 
+.console__note {
+  margin-top: 12px;
+  color: var(--dim);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  text-align: center;
+}
+
 .console__error {
   color: var(--low);
   text-transform: none;
