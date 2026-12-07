@@ -68,8 +68,29 @@ def command_set_password(config, args):
     # update_password also logs the user out everywhere.
     database.update_password(config["DATABASE_PATH"], user["id"], auth.hash_password(password))
     secret_key = config["SECRET_KEY"] or load_or_create_secret_key(config["INSTANCE_DIR"])
+    # Clears the lockout counters of this username for every client address.
     database.clear_login_throttle(config["DATABASE_PATH"], auth.username_key(user["username"], secret_key))
     print(f"Password updated for {user['username']!r}; existing logins were ended and any lockout cleared.")
+
+    credentials_path = Path(config["INSTANCE_DIR"]) / "initial_credentials.txt"
+    if credentials_username(credentials_path) == user["username"].lower():
+        credentials_path.unlink()
+        print(f"Deleted {credentials_path}: the password it contained is no longer valid.")
+
+
+def credentials_username(path):
+    """The (lower-case) username named in initial_credentials.txt, or None.
+
+    Only the "username:" line is read; the file's password is never printed.
+    """
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        if line.startswith("username:"):
+            return line[len("username:"):].strip().lower()
+    return None
 
 
 def build_parser():

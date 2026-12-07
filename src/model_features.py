@@ -1,4 +1,5 @@
 import math
+import re
 
 import pandas as pd
 
@@ -69,6 +70,18 @@ ALLOWED_WEAK_SUBJECTS = sorted(set(WEAK_SUBJECT_ALIASES.values()))
 ALLOWED_LEARNING_STYLES = sorted(set(LEARNING_STYLE_ALIASES.values()))
 
 
+# Numbers written as text must be plain ASCII decimal numbers: optional sign,
+# digits, optional fraction and exponent ("80", "-1.5", ".5", "1e2").
+# float() alone also accepts "８０", "٨٠", "1_0", "nan" and "inf".
+_NUMBER_TEXT = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+ASCII_WHITESPACE = " \t\n\r\f\v"
+
+
+def is_number_text(text):
+    """True if text (after trimming ASCII whitespace) is a plain decimal number."""
+    return _NUMBER_TEXT.fullmatch(text.strip(ASCII_WHITESPACE)) is not None
+
+
 def _is_empty(value):
     return value is None or (isinstance(value, float) and math.isnan(value)) or str(value).strip() == ""
 
@@ -76,6 +89,10 @@ def _is_empty(value):
 def _to_float(value, field_name):
     if _is_empty(value):
         raise ValueError(f"{field_name} is required.")
+    if isinstance(value, str):
+        if not is_number_text(value):
+            raise ValueError(f"{field_name} must be a number.")
+        value = value.strip(ASCII_WHITESPACE)
 
     try:
         return float(value)

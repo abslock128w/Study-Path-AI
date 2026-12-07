@@ -7,6 +7,8 @@ they require a JSON content type (a plain HTML form cannot send one without a
 CORS preflight, which we refuse) and are rate limited per client address.
 """
 
+import logging
+
 from flask import Blueprint, current_app, jsonify
 
 import database
@@ -16,6 +18,11 @@ from backend.model_service import ModelUnavailableError
 from backend.validation import read_json_object, validate_student
 
 bp = Blueprint("public", __name__)
+logger = logging.getLogger("studypath.public")
+
+# Entries of model_metrics.json that are not published by /api/model
+# (exact library versions only help an attacker pick exploits).
+PRIVATE_METRIC_KEYS = ("library_versions",)
 
 
 def model_service():
@@ -50,7 +57,7 @@ def model_info():
         "model_version": service.version,
         "classes": service.classes,
         "feature_columns": service.feature_columns,
-        "metrics": service.metrics,
+        "metrics": {key: value for key, value in service.metrics.items() if key not in PRIVATE_METRIC_KEYS},
     })
 
 
@@ -65,20 +72,28 @@ def predict():
     except ModelUnavailableError:
         raise ApiError(503, "model_unavailable", "The prediction model is not available right now.") from None
 
-    prediction_id = database.save_prediction(
-        current_app.config["DATABASE_PATH"],
-        student,
-        result["prediction"],
-        result["reasons"],
-        result["learning_path"],
-        risk_level=result["risk_level"],
-        confidence=result["confidence"],
-        model_name=service.model_name,
-        class_probabilities=result["class_probabilities"],
-    )
+    # Saving to the teacher's history is a side effect: if it fails, the
+    # student still gets the prediction we already computed ("saved": false).
+    try:
+        prediction_id = database.save_prediction(
+            current_app.config["DATABASE_PATH"],
+            student,
+            result["prediction"],
+            result["reasons"],
+            result["learning_path"],
+            risk_level=result["risk_level"],
+            confidence=result["confidence"],
+            model_name=service.model_name,
+            class_probabilities=result["class_probabilities"],
+            max_rows=current_app.config["HISTORY_MAX_ROWS"],
+        )
+    except Exception:
+        logger.exception("Could not save the prediction to history")
+        prediction_id = None
 
     return jsonify({
         "prediction_id": prediction_id,
+        "saved": prediction_id is not None,
         "prediction": result["prediction"],
         "model_prediction": result["model_prediction"],
         "risk_level": result["risk_level"],

@@ -70,6 +70,8 @@ start. All settings are documented in [.env.example](.env.example); copy it to `
 .venv/bin/python -m pytest -q
 ```
 
+The suite has 222 tests covering sign-in, CSRF, access control, validation, uploads, headers and the model.
+
 ## The model
 
 | | |
@@ -130,22 +132,29 @@ weak_subject, learning_style`. Optional: `name, usn, department, semester`. A 10
 ## Security
 
 - **Accounts:** passwords are hashed with scrypt. Sessions are stored on the server, rotated at sign-in and
-  expire. Repeated failed sign-ins lock the username and block the address for a while.
+  expire. Repeated failed sign-ins lock that username for the address they came from, so an outsider guessing
+  passwords cannot lock the real teacher out.
 - **CSRF:** every request that changes something must carry the session's CSRF token.
 - **Access control:** batch upload, history and statistics are teacher-only. The public site can only run single
   predictions.
-- **Input validation:** every field is type- and range-checked. Uploads are limited in size, rows and file type.
+- **Input validation:** every field is type- and range-checked. Uploads are limited in size, rows, columns and
+  file type, and spreadsheets are checked for hostile structure before they are parsed.
+- **Bounded history:** only the latest 5,000 predictions are kept (`STUDYPATH_HISTORY_MAX_ROWS`). No name, address
+  or browser details are stored with them.
 - **Spreadsheet safety:** cells that start with `=`, `+`, `-` or `@` are neutralised so an uploaded name cannot
   run as a formula when the results are opened in Excel.
 - **Browser hardening:** strict Content-Security-Policy (no inline scripts, no third-party hosts), `nosniff`,
   frame blocking, referrer and permissions policies. All server data is written to the page as text, never as HTML.
 - **Rate limits** on every API route, tighter on sign-in and uploads.
-- **Model integrity:** the model file's SHA-256 is checked against `ml/model_manifest.json` before it is loaded.
+- **Model integrity:** the model file's SHA-256 is checked against `ml/model_manifest.json` before it is loaded,
+  and the app refuses to start if the check cannot be made.
 - **No third-party requests:** fonts and scripts are served from this app. Nothing is loaded from a CDN.
 
-For a deployment on a real server: serve over HTTPS and set `STUDYPATH_HTTPS=1`, set `SECRET_KEY`, keep
-`FLASK_DEBUG=0`, and run behind a production WSGI server such as gunicorn or waitress rather than the Flask
-development server.
+The project had an independent security review; its findings are fixed and covered by tests.
+
+For a deployment on a real server: serve over HTTPS and set `STUDYPATH_HTTPS=1`, set `SECRET_KEY` and
+`STUDYPATH_TRUSTED_HOSTS`, set `STUDYPATH_PROXY_COUNT` if a reverse proxy sits in front, keep `FLASK_DEBUG=0`, and
+run behind a production WSGI server such as gunicorn or waitress rather than the Flask development server.
 
 ## Project layout
 
@@ -158,7 +167,7 @@ frontend/         Static site served by Flask (no build step)
   js/core/        Scroll, reveal, cursor, API client, 3D stage
   js/sections/    One module per section of the page
   js/gl/          WebGL2 particle cohort and signal orb (with canvas fallbacks)
-  dev/            Stand-alone test pages for the two 3D scenes (/dev/cohort-field.html, /dev/signal-orb.html)
+  dev/            Stand-alone test pages for the two 3D scenes; served only when STUDYPATH_DEV_PAGES=1
   vendor/         GSAP and Lenis, self-hosted (licences in vendor/THIRD_PARTY.txt)
 dataset/          Synthetic training data and a 10,000-row sample batch file
 reports/          Model card and figures
@@ -168,7 +177,7 @@ studypath-ai/     An earlier React prototype, kept for reference; not used by th
 
 ## Tech stack
 
-Python, Flask, flask-limiter, SQLite, pandas, NumPy, scikit-learn (training also uses CatBoost, XGBoost, SHAP,
+Python, Flask, flask-limiter, SQLite, pandas, NumPy, scikit-learn (training also uses CatBoost, XGBoost and
 matplotlib). Frontend: plain HTML, CSS and ES modules, WebGL2, GSAP and Lenis.
 
 ## Limits to be honest about

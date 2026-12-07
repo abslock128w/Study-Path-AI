@@ -13,7 +13,7 @@ import math
 from flask import current_app, request
 
 from backend.errors import ApiError
-from model_features import RAW_INPUT_COLUMNS, normalize_student_record
+from model_features import RAW_INPUT_COLUMNS, is_number_text, normalize_student_record
 
 NUMERIC_FIELDS = [
     "attendance", "previous_marks", "study_hours",
@@ -76,13 +76,10 @@ def _type_error(field, value):
                 return f"{field} is out of range."
             return None
         if isinstance(value, str):
-            if len(value) > 32:
+            # Plain ASCII decimal syntax only (no "８０", "1_0", "nan", "inf").
+            if len(value) > 32 or not is_number_text(value):
                 return f"{field} must be a number."
-            try:
-                number = float(value)
-            except ValueError:
-                return f"{field} must be a number."
-            if not math.isfinite(number):
+            if not math.isfinite(float(value.strip())):
                 return f"{field} must be a finite number."
             return None
         return f"{field} must be a number."

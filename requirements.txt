@@ -15,14 +15,14 @@ joblib==1.6.0
 
 # Training-and-figures dependencies (ml/ scripts only). The deployed model is a
 # small scikit-learn logistic regression, so the web app does not import
-# catboost, xgboost, shap, matplotlib or seaborn at runtime. LightGBM is
-# intentionally not used.
+# scipy, catboost, xgboost or matplotlib at runtime. LightGBM is intentionally
+# not used. The SHAP figure is computed with our own exact Shapley code
+# (src/explainability.py), so the shap package is not needed; the figures use
+# plain matplotlib, so seaborn is not needed either.
 scipy==1.18.1
 catboost==1.2.10
 xgboost==3.4.1
-shap==0.54.1
 matplotlib==3.11.2
-seaborn==0.13.2
 
 # Tests
 pytest==9.2.0

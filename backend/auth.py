@@ -5,16 +5,21 @@ How a login works:
 2. We look the user up and ALWAYS run one scrypt password check (against a
    dummy hash if the user does not exist), so the response time does not
    reveal whether a username exists.
-3. Failed attempts are counted per username (in the database, keyed by an
-   HMAC of the name) and per client address (in memory). Too many failures
-   lock further attempts for a while.
+3. Before the (slow) password check, the attempt is counted in advance, both
+   per (username, client) pair in the database (keyed by HMACs of the name
+   and of the client address) and per client address in memory. Checking the
+   limit and counting the attempt happen in one atomic step, so many parallel
+   requests cannot all slip under the limit. Too many failures lock further
+   attempts from THAT client for a while; there is no account-wide lock, so an
+   attacker cannot lock the real teacher out from another address. A
+   successful login clears the counters.
 4. On success the old session is thrown away, a new random login id is
    created and stored (hashed) in the auth_sessions table, and its value is
    put in the signed session cookie. Logging out deletes that row, so a copied
    cookie stops working immediately.
 """
 
-from collections import deque
+from collections import OrderedDict, deque
 from pathlib import Path
 import hashlib
 import hmac
@@ -29,6 +34,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import database
 from backend.config import write_private_file
 from backend.errors import ApiError
+from backend.extensions import client_bucket
 
 logger = logging.getLogger("studypath.auth")
 
@@ -83,14 +89,25 @@ def username_key(username, secret_key):
     ).hexdigest()
 
 
+def client_key(client, secret_key):
+    """Keyed hash of the client address (bucket), so raw addresses are never stored."""
+    return hmac.new(secret_key.encode("utf-8"), client.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
 class IpFailureTracker:
     """Counts recent failed logins per client address, in memory only.
 
     Addresses are never written to disk; entries expire after the window.
+    At most max_entries clients are tracked. Above that, the least recently
+    active clients are forgotten first (their entries are the oldest, so
+    usually already expired). The table is never wiped as a whole, so an
+    attacker cannot reset everybody's counters by flooding it.
     """
 
-    def __init__(self):
-        self._failures = {}
+    def __init__(self, max_entries=10000):
+        self.max_entries = max_entries
+        # client -> deque of attempt times; least recently active first.
+        self._failures = OrderedDict()
         self._lock = threading.Lock()
 
     def _prune(self, key, now, window):
@@ -100,26 +117,42 @@ class IpFailureTracker:
         if attempts is not None and not attempts:
             del self._failures[key]
 
-    def retry_after(self, key, max_failures, window, now=None):
-        """Seconds until this address may try again (0 = allowed)."""
+    def reserve(self, key, max_failures, window, now=None):
+        """Check the limit and count this attempt, in one locked step.
+
+        Returns 0 when the attempt may go ahead (it is already counted as a
+        failure; clear() forgets it after a successful login), or the number
+        of seconds until this client may try again.
+        """
         now = now if now is not None else time.time()
         with self._lock:
             self._prune(key, now, window)
             attempts = self._failures.get(key)
             if attempts and len(attempts) >= max_failures:
                 return max(1, int(attempts[0] + window - now))
+            if attempts is None:
+                attempts = self._failures[key] = deque()
+            attempts.append(now)
+            self._failures.move_to_end(key)
+            self._evict(now, window)
         return 0
 
-    def record_failure(self, key, now=None):
-        now = now if now is not None else time.time()
-        with self._lock:
-            if len(self._failures) > 10000:  # hard memory cap
-                self._failures.clear()
-            self._failures.setdefault(key, deque()).append(now)
+    def _evict(self, now, window):
+        # Expired entries sit at the front (least recently active first).
+        while self._failures:
+            oldest_key, attempts = next(iter(self._failures.items()))
+            if attempts[-1] > now - window:
+                break
+            del self._failures[oldest_key]
+        while len(self._failures) > self.max_entries:
+            self._failures.popitem(last=False)
 
     def clear(self, key):
         with self._lock:
             self._failures.pop(key, None)
+
+    def __len__(self):
+        return len(self._failures)
 
 
 # --------------------------------------------------------------------------
@@ -135,10 +168,11 @@ def authenticate(username, password, client_address):
     config = current_app.config
     db_path = config["DATABASE_PATH"]
     tracker = current_app.extensions["ip_failure_tracker"]
-    now = int(time.time())
+    client = client_bucket(client_address)
 
-    ip_wait = tracker.retry_after(
-        client_address, config["LOGIN_IP_MAX_FAILURES"], config["LOGIN_IP_WINDOW_SECONDS"]
+    # 1. Per client, across all usernames (memory). Counted before the check.
+    ip_wait = tracker.reserve(
+        client, config["LOGIN_IP_MAX_FAILURES"], config["LOGIN_IP_WINDOW_SECONDS"]
     )
     if ip_wait:
         raise ApiError(
@@ -147,33 +181,35 @@ def authenticate(username, password, client_address):
             headers={"Retry-After": str(ip_wait)},
         )
 
-    key = username_key(username, config["SECRET_KEY"])
-    throttle = database.get_login_throttle(db_path, key)
-    user = database.get_user_by_username(db_path, username)
-
-    # Exactly one scrypt check on every path keeps the timing the same.
-    stored_hash = user["password_hash"] if user else dummy_password_hash()
-    password_ok = check_password_hash(stored_hash, password)
-
-    if throttle["locked_until"] > now:
-        # Locked: do not even reveal whether this password was right.
-        wait = throttle["locked_until"] - now
+    # 2. Per (username, client) in the database. Also counted BEFORE the slow
+    #    scrypt check, inside one transaction, so at most LOGIN_MAX_FAILURES
+    #    guesses are ever evaluated per lock period, even in parallel.
+    name_key = username_key(username, config["SECRET_KEY"])
+    wait = database.reserve_login_attempt(
+        db_path, name_key, client_key(client, config["SECRET_KEY"]),
+        config["LOGIN_MAX_FAILURES"], config["LOGIN_LOCK_SECONDS"],
+    )
+    if wait:
+        # Locked for this client: the password is not even checked.
         raise ApiError(
             429, "account_locked",
             "Too many failed attempts for this account. Please try again later.",
             headers={"Retry-After": str(wait)},
         )
 
+    user = database.get_user_by_username(db_path, username)
+    # Exactly one scrypt check on every path keeps the timing the same.
+    stored_hash = user["password_hash"] if user else dummy_password_hash()
+    password_ok = check_password_hash(stored_hash, password)
+
     if user is None or not password_ok:
-        tracker.record_failure(client_address)
-        database.record_login_failure(
-            db_path, key, config["LOGIN_MAX_FAILURES"], config["LOGIN_LOCK_SECONDS"]
-        )
+        # The failure was already counted by the two reservations above.
         logger.info("Failed login attempt")
         raise ApiError(401, "invalid_credentials", INVALID_CREDENTIALS)
 
-    database.clear_login_throttle(db_path, key)
-    tracker.clear(client_address)
+    # Success: forget the failures of this username from every client.
+    database.clear_login_throttle(db_path, name_key)
+    tracker.clear(client)
     return user
 
 

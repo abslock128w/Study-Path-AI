@@ -4,6 +4,8 @@ Rules: only existing files inside frontend/ are served, no path segment may
 start with '.', symlinks that point outside frontend/ are refused, and only
 known file types are served, each with an explicit MIME type (ES modules need
 text/javascript). Unknown paths return a plain 404, never index.html.
+The developer test pages in frontend/dev/ are only served when
+SERVE_DEV_PAGES is on (STUDYPATH_DEV_PAGES=1).
 """
 
 from pathlib import Path
@@ -55,6 +57,9 @@ def resolve_frontend_file(relative_path):
     parts = relative_path.split("/")
     if any(part == "" or part.startswith(".") for part in parts):
         return None  # no '..', no dotfiles/dot-directories, no '//' tricks
+    # lower(): macOS and Windows file systems ignore case, so DEV/ is dev/ too.
+    if parts[0].lower() == "dev" and not current_app.config.get("SERVE_DEV_PAGES"):
+        return None
 
     root = Path(current_app.config["FRONTEND_DIR"]).resolve()
     candidate = (root / Path(*parts)).resolve()

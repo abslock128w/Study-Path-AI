@@ -176,3 +176,125 @@ def test_static_json_is_revalidated_and_legacy_api_is_not_stored(client):
     assert response.headers["Cache-Control"].startswith("no-cache")
     assert response.headers.get("ETag")
     assert client.get("/health").headers["Cache-Control"] == "no-store"
+
+
+def test_csp_and_permissions_policy_have_no_obsolete_entries(client):
+    headers = client.get("/").headers
+    assert "blob:" not in headers["Content-Security-Policy"]
+    assert "worker-src" not in headers["Content-Security-Policy"]
+    assert "interest-cohort" not in headers["Permissions-Policy"]
+
+
+# ---------------------------------------------------------------- dev pages / hosts
+
+def test_dev_pages_hidden_unless_enabled(make_app, frontend_dir):
+    (frontend_dir / "dev").mkdir()
+    (frontend_dir / "dev" / "page.html").write_text("<!doctype html><title>dev</title>")
+    client = make_app().test_client()
+    for url in ("/dev/page.html", "/DEV/page.html", "/Dev/page.html"):
+        assert client.get(url).status_code == 404
+    enabled = make_app(SERVE_DEV_PAGES=True).test_client()
+    assert enabled.get("/dev/page.html").status_code == 200
+
+
+def test_dev_pages_flag_from_environment(monkeypatch):
+    from backend.config import build_config
+
+    assert build_config()["SERVE_DEV_PAGES"] is False
+    monkeypatch.setenv("STUDYPATH_DEV_PAGES", "1")
+    assert build_config()["SERVE_DEV_PAGES"] is True
+
+
+def test_trusted_hosts(make_app, monkeypatch):
+    from backend.config import build_config
+
+    assert build_config()["TRUSTED_HOSTS"] is None
+    monkeypatch.setenv("STUDYPATH_TRUSTED_HOSTS", "studypath.test, www.studypath.test")
+    assert build_config()["TRUSTED_HOSTS"] == ["studypath.test", "www.studypath.test"]
+
+    client = make_app().test_client()
+    assert client.get("/api/health", base_url="http://studypath.test:5050").status_code == 200
+    assert client.get("/api/health", base_url="http://evil.test").status_code == 400
+
+
+# ---------------------------------------------------------------- rate limit keys
+
+def test_client_bucket_groups_ipv6_by_64():
+    from backend.extensions import client_bucket
+
+    assert client_bucket("203.0.113.7") == "203.0.113.7"
+    assert client_bucket("::ffff:203.0.113.7") == "203.0.113.7"
+    assert client_bucket("2001:db8:1:2:3:4:5:6") == client_bucket("2001:db8:1:2::9") == "2001:db8:1:2::/64"
+    assert client_bucket("2001:db8:1:3::9") != client_bucket("2001:db8:1:2::9")
+    assert client_bucket(None) == "unknown"
+
+
+def test_rate_limit_counts_an_ipv6_64_as_one_client(make_app):
+    app = make_app(RATELIMIT_ENABLED=True, RATE_LIMIT_PREDICT="2 per minute")
+
+    def predict_from(address):
+        client = app.test_client()
+        client.environ_base["REMOTE_ADDR"] = address
+        return client.post("/api/predict", json=VALID_STUDENT).status_code
+
+    assert predict_from("2001:db8:0:5::1") == 200
+    assert predict_from("2001:db8:0:5::2") == 200
+    assert predict_from("2001:db8:0:5::3") == 429
+    assert predict_from("2001:db8:0:6::1") == 200
+
+
+# ---------------------------------------------------------------- debug guards / dev server
+
+def test_debug_mode_refused_under_flask_run(make_app, monkeypatch):
+    monkeypatch.setenv("FLASK_RUN_FROM_CLI", "true")
+    with pytest.raises(RuntimeError, match="flask run"):
+        make_app(DEBUG=True)
+    assert make_app(DEBUG=False)  # flask run without debug is fine
+    monkeypatch.delenv("FLASK_RUN_FROM_CLI")
+    assert make_app(DEBUG=True)  # python backend/app.py with debug (loopback checked in main)
+
+
+def test_main_refuses_debug_on_non_loopback_host(monkeypatch):
+    from backend import app as app_module
+
+    class FakeApp:
+        config = {"HOST": "0.0.0.0", "PORT": 5050, "DEBUG": True}
+
+        def run(self, **kwargs):
+            raise AssertionError("must not start")
+
+    monkeypatch.setattr(app_module, "create_app", lambda: FakeApp())
+    with pytest.raises(SystemExit):
+        app_module.main()
+
+    started = {}
+    FakeApp.config = {"HOST": "127.0.0.1", "PORT": 5050, "DEBUG": True}
+    FakeApp.run = lambda self, **kwargs: started.update(kwargs)
+    app_module.main()
+    assert started["debug"] is True and started["request_handler"] is app_module.QuietRequestHandler
+
+
+@pytest.mark.parametrize("host,expected", [
+    ("127.0.0.1", True), ("localhost", True), ("::1", True), ("127.8.9.1", True),
+    ("0.0.0.0", False), ("192.168.1.5", False), ("example.com", False), ("::", False),
+])
+def test_is_loopback(host, expected):
+    from backend.app import is_loopback
+
+    assert is_loopback(host) is expected
+
+
+def test_dev_server_handler_has_timeout_and_logs_no_client_address(caplog):
+    import logging
+
+    from backend.app import QuietRequestHandler
+
+    assert QuietRequestHandler.timeout == 20
+    handler = QuietRequestHandler.__new__(QuietRequestHandler)  # no socket needed
+    handler.client_address = ("198.51.100.77", 54321)
+    caplog.set_level(logging.INFO)
+    handler.log_error("code %d, message %s", 400, "Bad request syntax")
+    handler.log_message("%s", "something happened")
+    handler.log_request(200, 10)
+    assert "Bad request syntax" in caplog.text and "something happened" in caplog.text
+    assert "198.51.100.77" not in caplog.text

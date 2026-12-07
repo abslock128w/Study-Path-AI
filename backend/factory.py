@@ -6,6 +6,7 @@ every test gets an isolated app and the real database is never touched.
 """
 
 import logging
+import os
 from pathlib import Path
 
 from flask import Flask
@@ -35,6 +36,13 @@ def configure_logging(debug):
 
 def create_app(config_overrides=None):
     config = build_config(config_overrides)
+    if config["DEBUG"] and os.environ.get("FLASK_RUN_FROM_CLI") == "true":
+        # `flask run --debug` starts the Werkzeug debugger (it can run code and
+        # its /console page would shadow ours) without our loopback check.
+        raise RuntimeError(
+            "Debug mode is not supported with `flask run`. "
+            "Use `.venv/bin/python backend/app.py` with FLASK_DEBUG=1 instead."
+        )
     configure_logging(config["DEBUG"])
 
     app = Flask("backend", static_folder=None)  # pages.py serves frontend/ itself

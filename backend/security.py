@@ -18,15 +18,18 @@ access_logger = logging.getLogger("studypath.access")
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
+# No blob: sources: the frontend uses no workers and no blob images. The
+# console's CSV export is an <a download> link to a blob: URL, which is a
+# download, not an image or worker load, so img-src/worker-src do not apply.
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; "
-    "worker-src 'self' blob:; object-src 'none'; base-uri 'self'; "
+    "img-src 'self' data:; font-src 'self'; connect-src 'self'; "
+    "object-src 'none'; base-uri 'self'; "
     "form-action 'self'; frame-ancestors 'none'"
 )
 PERMISSIONS_POLICY = (
     "camera=(), microphone=(), geolocation=(), payment=(), usb=(), "
-    "magnetometer=(), gyroscope=(), accelerometer=(), interest-cohort=()"
+    "magnetometer=(), gyroscope=(), accelerometer=()"
 )
 
 

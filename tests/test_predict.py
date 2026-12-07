@@ -256,3 +256,67 @@ def test_batch_falls_back_to_explain_prediction_without_quick_reasons(app, monke
     result = service.predict_students([normalize_student_record(VALID_STUDENT)], reasons="quick")[0]
     assert result["reasons"][0]["reason"] == "model reason"
     assert spies["explain_prediction"].calls == 1
+
+
+# ---------------------------------------------------------------- history storage
+
+def test_predict_reports_saved(client):
+    body = post_json(client, "/api/predict", VALID_STUDENT).get_json()
+    assert body["saved"] is True and isinstance(body["prediction_id"], int)
+
+
+def test_history_save_failure_still_returns_the_prediction(client, monkeypatch, caplog):
+    import sqlite3
+
+    def broken_save(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(database, "save_prediction", broken_save)
+    response = post_json(client, "/api/predict", VALID_STUDENT)
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["saved"] is False and body["prediction_id"] is None
+    assert body["prediction"] in CLASSES
+    assert "Could not save the prediction" in caplog.text
+
+
+def test_history_is_capped_by_config(make_app):
+    app = make_app(HISTORY_MAX_ROWS=3)
+    client = app.test_client()
+    ids = [post_json(client, "/api/predict", VALID_STUDENT).get_json()["prediction_id"] for _ in range(5)]
+    items, total = database.list_predictions(app.config["DATABASE_PATH"])
+    assert total == 3
+    assert [item["id"] for item in items] == ids[:1:-1]
+
+
+def test_history_max_rows_from_environment(monkeypatch):
+    from backend.config import build_config
+
+    monkeypatch.setenv("STUDYPATH_HISTORY_MAX_ROWS", "42")
+    assert build_config()["HISTORY_MAX_ROWS"] == 42
+    monkeypatch.delenv("STUDYPATH_HISTORY_MAX_ROWS")
+    assert build_config()["HISTORY_MAX_ROWS"] == 5000
+
+
+# ---------------------------------------------------------------- number syntax
+
+@pytest.mark.parametrize("value", ["８０", "٨٠", "1_0", "0x10", "1e", ".", "+", "80 %", " 80", "inf", "nan"])
+def test_only_plain_ascii_numbers_accepted_as_text(client, value):
+    response = post_json(client, "/api/predict", {**VALID_STUDENT, "attendance": value})
+    assert response.status_code == 400
+    assert response.get_json()["fields"] == {"attendance": "attendance must be a number."}
+
+
+@pytest.mark.parametrize("value", ["80", " 80 ", "\t80.5\n", "+80", "8e1", ".8e2", "80."])
+def test_plain_ascii_number_text_accepted(client, value):
+    assert post_json(client, "/api/predict", {**VALID_STUDENT, "attendance": value}).status_code == 200
+
+
+def test_model_info_hides_library_versions(make_app, model_dir, tmp_path):
+    import json as json_module
+
+    metrics = tmp_path / "metrics.json"
+    metrics.write_text(json_module.dumps({"best_model": "X", "library_versions": {"numpy": "2.5.5"}}))
+    client = make_app(METRICS_PATH=str(metrics)).test_client()
+    info = client.get("/api/model").get_json()
+    assert info["metrics"] == {"best_model": "X"}

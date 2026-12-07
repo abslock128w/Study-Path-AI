@@ -7,19 +7,23 @@ Design rules (worth knowing for the viva):
 * The database path is always passed in by the caller, so tests can use a
   temporary file and never touch the real ``student_predictions.db``.
 * No IP addresses or other personal data are stored. Passwords are stored only
-  as scrypt hashes, login session ids and attempted usernames only as hashes.
+  as scrypt hashes; login session ids, attempted usernames and client
+  addresses (for the login throttle) only as hashes.
+* The database file (and its -wal/-shm companions) is made readable by the
+  owner only (mode 0600).
 """
 
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import json
+import os
 import re
 import sqlite3
 import time
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 PERFORMANCE_CLASSES = ["Low", "Average", "Good", "Excellent"]
 RAW_INPUT_FIELDS = [
     "attendance",
@@ -100,6 +104,10 @@ def init_db(db_path):
     """Create tables and upgrade older database files in place."""
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
+    if not db_path.exists():
+        # Create the file ourselves so it is never readable by others, not
+        # even for a moment. SQLite gives -wal/-shm files the same mode.
+        os.close(os.open(db_path, os.O_WRONLY | os.O_CREAT, 0o600))
 
     with connect(db_path) as connection:
         # WAL lets the history page read while a prediction is being written.
@@ -165,20 +173,40 @@ def init_db(db_path):
         cursor.execute(
             "CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at)"
         )
-        # Failed-login counters keyed by a keyed hash of the attempted username.
-        # Unknown usernames are tracked exactly like real ones, so lockouts do
-        # not reveal which accounts exist, and the raw text is never stored.
+        # Failed-login counters per (username, client) pair, both stored as
+        # keyed hashes. Unknown usernames are tracked exactly like real ones,
+        # so lockouts do not reveal which accounts exist. A lock applies only
+        # to the client that caused it, so nobody can lock the real teacher out.
+        throttle_columns = {row[1] for row in cursor.execute("PRAGMA table_info(login_throttle)")}
+        if throttle_columns and "client_key" not in throttle_columns:
+            # Version 2 had one counter per username. The table only holds
+            # short-lived counters, so it is simply rebuilt.
+            cursor.execute("DROP TABLE login_throttle")
         cursor.execute(
             """
             CREATE TABLE IF NOT EXISTS login_throttle (
-                username_key TEXT PRIMARY KEY,
+                username_key TEXT NOT NULL,
+                client_key TEXT NOT NULL,
                 failed_attempts INTEGER NOT NULL DEFAULT 0,
                 locked_until INTEGER NOT NULL DEFAULT 0,
-                updated_at INTEGER NOT NULL
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (username_key, client_key)
             )
             """
         )
         cursor.execute(f"PRAGMA user_version = {int(SCHEMA_VERSION)}")
+
+    restrict_permissions(db_path)
+
+
+def restrict_permissions(db_path):
+    """chmod 0600 the database and its WAL files; ignored where chmod fails."""
+    for path in (Path(db_path), Path(f"{db_path}-wal"), Path(f"{db_path}-shm")):
+        try:
+            if path.exists():
+                os.chmod(path, 0o600)
+        except OSError:
+            pass
 
 
 # --------------------------------------------------------------------------
@@ -195,7 +223,13 @@ def save_prediction(
     confidence=None,
     model_name=None,
     class_probabilities=None,
+    max_rows=None,
 ):
+    """Insert one prediction and return its id.
+
+    max_rows (if given) caps the table: the oldest rows beyond it are deleted
+    in the same transaction, so anonymous predictions cannot grow it forever.
+    """
     reason_texts = [str(item["reason"]) for item in reasons]
     path_items = [str(item) for item in learning_path]
 
@@ -224,15 +258,27 @@ def save_prediction(
                 risk_level,
                 confidence,
                 model_name,
-                # Legacy text columns are kept so older tools can still read them.
-                " | ".join(reason_texts),
-                " | ".join(path_items),
+                # The text is stored once, as JSON. The legacy text columns are
+                # NOT NULL in old files, so they get "" (old rows keep theirs
+                # and are still read by _json_list_or_split).
+                "",
+                "",
                 json.dumps(reason_texts),
                 json.dumps(path_items),
                 json.dumps(class_probabilities or {}),
             ),
         )
-        return cursor.lastrowid
+        row_id = cursor.lastrowid
+        if max_rows:
+            # Delete everything older than the newest max_rows rows.
+            connection.execute(
+                """
+                DELETE FROM predictions
+                WHERE id <= (SELECT id FROM predictions ORDER BY id DESC LIMIT 1 OFFSET ?)
+                """,
+                (int(max_rows),),
+            )
+        return row_id
 
 
 def _sqlite_time_to_iso(value):
@@ -433,35 +479,50 @@ def delete_auth_session(db_path, session_hash):
 # Failed-login throttle
 # --------------------------------------------------------------------------
 
-def get_login_throttle(db_path, username_key):
+def get_login_throttle(db_path, username_key, client_key):
     with connect(db_path) as connection:
         row = connection.execute(
-            "SELECT failed_attempts, locked_until FROM login_throttle WHERE username_key = ?",
-            (username_key,),
+            """
+            SELECT failed_attempts, locked_until FROM login_throttle
+            WHERE username_key = ? AND client_key = ?
+            """,
+            (username_key, client_key),
         ).fetchone()
     if not row:
         return {"failed_attempts": 0, "locked_until": 0}
     return {"failed_attempts": int(row["failed_attempts"]), "locked_until": int(row["locked_until"])}
 
 
-def record_login_failure(db_path, username_key, max_failures, lock_seconds, now=None):
-    """Count a failure; lock the name once max_failures is reached.
+def reserve_login_attempt(db_path, username_key, client_key, max_failures, lock_seconds, now=None):
+    """Check the lock and count this attempt as a failure, in ONE transaction.
 
-    Returns the new locked_until (0 when not locked). Each further failure after
-    the threshold doubles the lock time (capped at 16x), i.e. a backoff.
+    Call it BEFORE checking the password. Returns 0 when the attempt may go
+    ahead, or the number of seconds this username stays locked for this
+    client. Because the attempt is counted in advance, parallel requests
+    cannot all pass the check before any failure is recorded; a successful
+    login then removes the counter with clear_login_throttle().
+
+    The attempt that reaches max_failures sets the lock; each further failure
+    after a lock doubles the lock time (capped at 16x), i.e. a backoff.
     """
     now = int(now if now is not None else time.time())
     with connect(db_path) as connection:
-        connection.execute("BEGIN IMMEDIATE")
+        connection.execute("BEGIN IMMEDIATE")  # take the write lock before reading
         # Housekeeping: forget stale, unlocked counters after a day.
         connection.execute(
             "DELETE FROM login_throttle WHERE updated_at < ? AND locked_until < ?",
             (now - 86400, now),
         )
         row = connection.execute(
-            "SELECT failed_attempts FROM login_throttle WHERE username_key = ?",
-            (username_key,),
+            """
+            SELECT failed_attempts, locked_until FROM login_throttle
+            WHERE username_key = ? AND client_key = ?
+            """,
+            (username_key, client_key),
         ).fetchone()
+        if row and int(row["locked_until"]) > now:
+            return int(row["locked_until"]) - now
+
         failures = (int(row["failed_attempts"]) if row else 0) + 1
         locked_until = 0
         if failures >= max_failures:
@@ -469,18 +530,19 @@ def record_login_failure(db_path, username_key, max_failures, lock_seconds, now=
             locked_until = now + int(lock_seconds) * multiplier
         connection.execute(
             """
-            INSERT INTO login_throttle (username_key, failed_attempts, locked_until, updated_at)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(username_key) DO UPDATE SET
+            INSERT INTO login_throttle (username_key, client_key, failed_attempts, locked_until, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(username_key, client_key) DO UPDATE SET
                 failed_attempts = excluded.failed_attempts,
                 locked_until = excluded.locked_until,
                 updated_at = excluded.updated_at
             """,
-            (username_key, failures, locked_until, now),
+            (username_key, client_key, failures, locked_until, now),
         )
-    return locked_until
+    return 0
 
 
 def clear_login_throttle(db_path, username_key):
+    """Forget every counter of this username, from every client."""
     with connect(db_path) as connection:
         connection.execute("DELETE FROM login_throttle WHERE username_key = ?", (username_key,))

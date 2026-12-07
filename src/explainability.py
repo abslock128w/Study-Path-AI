@@ -120,16 +120,16 @@ _default_bundle_cache: dict = {}
 # --------------------------------------------------------------------------- #
 # Bundle / background handling
 # --------------------------------------------------------------------------- #
-def _sha256(path):
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def load_default_bundle():
-    """Load ml/model_package.pkl once, after checking it against model_manifest.json."""
+    """Load ml/model_package.pkl once, after checking it against model_manifest.json.
+
+    Used only by scripts that call the explainers without a bundle (the web
+    backend always passes its own verified bundle). Fails closed: a missing
+    manifest, a missing entry or a different hash means the file is NOT
+    unpickled. The exact bytes that were hashed are the bytes unpickled.
+    """
+    import io
+
     import joblib
 
     stat = DEFAULT_MODEL_PATH.stat()
@@ -137,12 +137,15 @@ def load_default_bundle():
     with _lock:
         if _default_bundle_cache.get("key") == key:
             return _default_bundle_cache["bundle"]
-    if DEFAULT_MANIFEST_PATH.exists():
+    data = DEFAULT_MODEL_PATH.read_bytes()
+    try:
         manifest = json.loads(DEFAULT_MANIFEST_PATH.read_text(encoding="utf-8"))
-        expected = manifest.get("model_package.pkl", {}).get("sha256")
-        if expected and expected != _sha256(DEFAULT_MODEL_PATH):
-            raise RuntimeError("model_package.pkl does not match model_manifest.json; refusing to load it.")
-    bundle = joblib.load(DEFAULT_MODEL_PATH)
+        expected = manifest["model_package.pkl"]["sha256"]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise RuntimeError("model_manifest.json has no sha256 for model_package.pkl; refusing to load it.") from None
+    if not isinstance(expected, str) or expected.lower() != hashlib.sha256(data).hexdigest():
+        raise RuntimeError("model_package.pkl does not match model_manifest.json; refusing to load it.")
+    bundle = joblib.load(io.BytesIO(data))
     with _lock:
         _default_bundle_cache.update(key=key, bundle=bundle)
     return bundle

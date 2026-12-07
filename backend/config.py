@@ -88,6 +88,11 @@ def default_config():
         # Number of reverse proxies in front of the app (0 = none). Only set this
         # when a proxy really exists, otherwise clients could fake their IP.
         "PROXY_COUNT": _env_int("STUDYPATH_PROXY_COUNT", 0),
+        # Host names the app answers to (Flask checks the Host header against
+        # them; others get a 400). None = any host.
+        "TRUSTED_HOSTS": _env_list("STUDYPATH_TRUSTED_HOSTS") or None,
+        # frontend/dev/ holds developer test pages; only served when enabled.
+        "SERVE_DEV_PAGES": _env_flag("STUDYPATH_DEV_PAGES"),
         # Paths
         "DATABASE_PATH": _project_path(database_path),
         "INSTANCE_DIR": _project_path(os.environ.get("STUDYPATH_INSTANCE_DIR") or "instance"),
@@ -116,8 +121,10 @@ def default_config():
         "MAX_JSON_BYTES": 16 * 1024,
         "BATCH_MAX_ROWS": 20000,
         "BATCH_MAX_COLUMNS": 50,
-        "BATCH_MAX_UNZIPPED_BYTES": 60 * 1024 * 1024,
+        "BATCH_MAX_UNZIPPED_BYTES": 25 * 1024 * 1024,
         "HISTORY_MAX_LIMIT": 100,
+        # Predictions kept in the history table; older ones are deleted.
+        "HISTORY_MAX_ROWS": _env_int("STUDYPATH_HISTORY_MAX_ROWS", 5000),
         # Rate limits (flask-limiter syntax). RATELIMIT_ENABLED is read by flask-limiter.
         "RATELIMIT_ENABLED": _env_flag("STUDYPATH_RATELIMIT_ENABLED", True),
         "RATELIMIT_STORAGE_URI": "memory://",
@@ -151,20 +158,37 @@ def load_or_create_secret_key(instance_dir):
     instance_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     key_path = instance_dir / "secret_key"
 
-    try:
-        descriptor = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
-        os.chmod(key_path, 0o600)
-        key = key_path.read_text(encoding="utf-8").strip()
-        if len(key) < 32:
-            raise RuntimeError(f"{key_path} is too short; delete it to generate a new key.")
-        return key
-
-    key = secrets.token_hex(32)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(key + "\n")
-    logger.info("Generated a new secret key in %s", key_path)
+    if not key_path.exists():
+        _create_secret_key_file(key_path)
+    os.chmod(key_path, 0o600)
+    key = key_path.read_text(encoding="utf-8").strip()
+    if len(key) < 32:
+        raise RuntimeError(f"{key_path} is too short; delete it to generate a new key.")
     return key
+
+
+def _create_secret_key_file(key_path):
+    """Create key_path with a new random key, safely if two processes race.
+
+    The key is first written completely to a private temporary file, which is
+    then hard-linked to key_path. A link either appears whole or fails because
+    the file already exists, so another worker never reads an empty or
+    half-written key; if it won the race we simply use its key.
+    """
+    temp_path = key_path.with_name(f".{key_path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    descriptor = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(secrets.token_hex(32) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            os.link(temp_path, key_path)
+            logger.info("Generated a new secret key in %s", key_path)
+        except FileExistsError:
+            pass  # another process created it first
+    finally:
+        temp_path.unlink(missing_ok=True)
 
 
 def write_private_file(path, text):

@@ -1,10 +1,15 @@
 """Loading the trained model safely and turning students into predictions.
 
 Why the hash check: a .pkl file is unpickled, and unpickling can run arbitrary
-code. If ml/model_manifest.json exists we compare the SHA-256 of the exact
-bytes we are about to unpickle with the manifest, and refuse to start on a
-mismatch. The file is read into memory once and those same bytes are hashed and
-loaded, so the file cannot be swapped between the check and the load.
+code. We compare the SHA-256 of the exact bytes we are about to unpickle with
+ml/model_manifest.json and refuse to start if the manifest or its entry is
+missing, malformed or different (fail closed). The file is read into memory
+once and those same bytes are hashed and loaded, so the file cannot be swapped
+between the check and the load. This is the only place the backend unpickles
+the model; explanations reuse the verified in-memory bundle.
+
+Development escape hatch: STUDYPATH_ALLOW_UNVERIFIED_MODEL=1 loads the model
+even when the check fails, with a loud warning. Never set it in production.
 """
 
 from pathlib import Path
@@ -13,6 +18,7 @@ import hmac
 import io
 import json
 import logging
+import os
 
 import joblib
 import numpy as np
@@ -25,6 +31,7 @@ from model_features import RAW_INPUT_COLUMNS, build_feature_frame
 logger = logging.getLogger("studypath.model")
 
 REQUIRED_BUNDLE_KEYS = ("model", "performance_encoder")
+ALLOW_UNVERIFIED_ENV = "STUDYPATH_ALLOW_UNVERIFIED_MODEL"
 
 # Verified bundles keyed by their SHA-256, so creating several apps (tests, the
 # reloader) does not unpickle the same 25 MB file again.
@@ -39,11 +46,15 @@ class ModelUnavailableError(RuntimeError):
     """No model is loaded, so predictions cannot be made."""
 
 
+def unverified_model_allowed():
+    return os.environ.get(ALLOW_UNVERIFIED_ENV, "").strip() == "1"
+
+
 def expected_sha256(manifest_path, model_filename):
-    """Return the expected hash from the manifest, or None if there is no manifest."""
+    """Return the expected hash from the manifest; ModelIntegrityError if there is none."""
     manifest_path = Path(manifest_path)
     if not manifest_path.exists():
-        return None
+        raise ModelIntegrityError(f"No model manifest at {manifest_path.name}; refusing to load {model_filename}.")
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         expected = manifest[model_filename]["sha256"]
@@ -60,16 +71,18 @@ def load_verified_bundle(model_path, manifest_path):
     model_path = Path(model_path)
     data = model_path.read_bytes()
     digest = hashlib.sha256(data).hexdigest()
-    expected = expected_sha256(manifest_path, model_path.name)
-
-    if expected is None:
+    try:
+        expected = expected_sha256(manifest_path, model_path.name)
+        if not hmac.compare_digest(digest, expected):
+            raise ModelIntegrityError(
+                f"SHA-256 of {model_path.name} does not match {Path(manifest_path).name}; refusing to load it."
+            )
+    except ModelIntegrityError as error:
+        if not unverified_model_allowed():
+            raise
         logger.warning(
-            "No model manifest at %s; loading %s WITHOUT integrity check.",
-            manifest_path, model_path.name,
-        )
-    elif not hmac.compare_digest(digest, expected):
-        raise ModelIntegrityError(
-            f"SHA-256 of {model_path.name} does not match {Path(manifest_path).name}; refusing to load it."
+            "%s Loading it WITHOUT integrity check because %s=1 (development only).",
+            error, ALLOW_UNVERIFIED_ENV,
         )
 
     if digest not in _VERIFIED_BUNDLES:
@@ -203,13 +216,12 @@ class ModelService:
     def explain(self, student):
         """Reasons for one student, computed with OUR verified model bundle.
 
-        explain_prediction(student) is the stable contract; newer versions also
-        accept bundle=..., which avoids a second, separate model load.
+        The bundle is always passed in, so explainability never loads a model
+        from disk on the backend's behalf.
         """
-        try:
-            return explainability.explain_prediction(student, bundle=self.bundle)
-        except TypeError:
-            return explainability.explain_prediction(student)
+        if self.bundle is None:
+            raise ModelUnavailableError("The prediction model is not loaded.")
+        return explainability.explain_prediction(student, bundle=self.bundle)
 
     def quick_reasons(self, student):
         """Cheap rule-based reasons; falls back to explain() if not available."""
