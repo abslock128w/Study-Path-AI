@@ -28,7 +28,7 @@ const JUMP_CAM = [0.25, 0.0, 0.08];
 const TRANS_ARC = [[0.35, 0.15, 0.18, 0.5], [0.5, 0.2, 0.08, 0.6], [0.2, 0.6, 0.05, 0.45], [0.55, -0.1, 0.06, 0.75]];
 const JUMP_ARC = [0.4, 0.3, 0.15, 0.65];
 // Cursor wake: sample 0 is the live cursor, the rest are dropped along its path and fade out.
-const TRAIL = 8, TRAIL_RADIUS = 0.23, TRAIL_FADE = 0.6, TRAIL_STEP = 0.07;
+const TRAIL = 8, TRAIL_RADIUS = 0.15, TRAIL_FADE = 0.7, TRAIL_STEP = 0.07;
 const DEFAULT_COLORS = { low: '#ff5a4f', average: '#ffb238', good: '#35e0d0', excellent: '#c8ff4d', neutral: '#cfd6e4', focus: '#ffffff' };
 
 function makeCam() {
@@ -505,7 +505,7 @@ export function createCohortField(canvas, options = {}) {
     for (let i = 1; i < TRAIL; i++) T[i * 4 + 2] *= fade;
     if (!active) {
       st.pfOn = false;
-      T[2] = st.ptrS * 0.5; T[3] = TRAIL_RADIUS; V[0] = V[1] = 0;
+      T[2] = st.ptrS * 0.4; T[3] = TRAIL_RADIUS; V[0] = V[1] = 0;
       return;
     }
     if (!st.pfOn) { st.pfX = st.wakeX = st.ptrTX; st.pfY = st.wakeY = st.ptrTY; st.pfOn = true; }
@@ -514,15 +514,15 @@ export function createCohortField(canvas, options = {}) {
     let vx = 0, vy = 0;
     if (dt > 0) { vx = (st.pfX - px) * asp / dt; vy = (st.pfY - py) / dt; }
     const speed = Math.hypot(vx, vy);                       // screen heights per second
-    const k = speed > 1e-5 ? Math.min(speed, 4) * 0.03 / speed : 0;
+    const k = speed > 1e-5 ? Math.min(speed, 4) * 0.016 / speed : 0;
     T[0] = st.pfX; T[1] = st.pfY; T[3] = TRAIL_RADIUS;
-    T[2] = st.ptrS * (0.5 + Math.min(0.5, speed * 0.25));
+    T[2] = st.ptrS * (0.4 + Math.min(0.35, speed * 0.2));
     V[0] = vx * k; V[1] = vy * k;
     const mx = (st.pfX - st.wakeX) * asp, my = st.pfY - st.wakeY;
     if (mx * mx + my * my > TRAIL_STEP * TRAIL_STEP) {
       const i = st.wakeNext; st.wakeNext = i + 1 >= TRAIL ? 1 : i + 1;
       T[i * 4] = st.pfX; T[i * 4 + 1] = st.pfY; T[i * 4 + 3] = TRAIL_RADIUS;
-      T[i * 4 + 2] = st.ptrS * Math.min(1, 0.45 + speed * 0.3);
+      T[i * 4 + 2] = st.ptrS * Math.min(0.8, 0.3 + speed * 0.25);
       V[i * 2] = vx * k * 1.6; V[i * 2 + 1] = vy * k * 1.6;
       st.wakeX = st.pfX; st.wakeY = st.pfY;
     }

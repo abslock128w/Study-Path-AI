@@ -249,15 +249,15 @@ void main() {
     // each particle answers a little differently, so the gap has a ragged, living edge
     float turn = (h3 - 0.5) * 1.1;
     away = vec2(away.x * cos(turn) - away.y * sin(turn), away.x * sin(turn) + away.y * cos(turn));
-    lens += (away * t.w * 0.62 + uTrailV[i]) * f * (0.55 + 0.9 * h2);
+    lens += (away * t.w * 0.45 + uTrailV[i]) * f * (0.55 + 0.9 * h2);
     stir += f;
   }
   if (stir > 0.0) {
     float len = length(lens);
-    lens *= min(1.0, 0.24 / max(len, 1e-4));          // overlapping samples must not fling particles away
+    lens *= min(1.0, 0.1 / max(len, 1e-4));          // overlapping samples must not fling particles away
     lens *= clamp(uDof.x / c0.w, 0.55, 1.5);         // nearer particles move further: parallax
     lens *= vec2(1.0 / uAspect, 1.0);
-    br *= 1.0 + 0.5 * min(stir, 1.0);
+    br *= 1.0 + 0.15 * min(stir, 1.0);
   }
   vec2 s0 = (ndc + lens) * 0.5 * uViewport;
 

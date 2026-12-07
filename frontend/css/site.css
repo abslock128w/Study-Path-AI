@@ -391,7 +391,8 @@ main,
 }
 
 .chapter__title {
-  font-size: clamp(2.6rem, 0.8rem + 6.6vw, 7.6rem);
+  /* the height cap keeps four lines plus the paragraph inside short, wide windows */
+  font-size: min(clamp(2.2rem, 0.8rem + 6.6vw, 7.6rem), 11.5svh);
   margin-left: -0.03em;
 }
 
@@ -1950,28 +1951,6 @@ main,
     display: none;
   }
 
-  .story__chapters {
-    top: auto;
-    bottom: clamp(84px, 14vh, 130px);
-    width: calc(100% - var(--pad) * 2);
-    transform: none;
-  }
-
-  .chapter {
-    top: auto;
-    bottom: 0;
-    transform: none;
-  }
-
-  .chapter__title {
-    font-size: clamp(2.3rem, 10.4vw, 4.6rem);
-  }
-
-  .chapter__text {
-    font-size: 1rem;
-    margin-top: 14px;
-  }
-
   .bigstats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2107,4 +2086,49 @@ main,
 
 .readout__class {
   transform-style: preserve-3d;
+}
+
+/* Story: stack the text under the 3D scene on phones and portrait screens.
+   Wide-but-short windows (a split-screen browser, a landscape tablet) keep the
+   text on the left and the scene on the right. stage.js uses the same query. */
+@media (max-width: 720px), (max-aspect-ratio: 1/1) {
+  .story__chapters {
+    top: auto;
+    bottom: clamp(84px, 14vh, 130px);
+    width: calc(100% - var(--pad) * 2);
+    transform: none;
+  }
+
+  .chapter {
+    top: auto;
+    bottom: 0;
+    transform: none;
+  }
+
+  .chapter__title {
+    font-size: clamp(2.3rem, 10.4vw, 4.6rem);
+  }
+
+  .chapter__text {
+    font-size: 1rem;
+    margin-top: 14px;
+  }
+}
+
+/* Story in a medium, landscape window: a narrower text column and smaller type,
+   so the copy never runs under the 3D scene on its right. */
+@media (min-width: 721px) and (max-width: 1180px) and (min-aspect-ratio: 1/1) {
+  .story__chapters {
+    width: 38vw;
+  }
+
+  .chapter__title {
+    font-size: min(clamp(2rem, 5.6vw, 4.4rem), 11svh);
+  }
+
+  .chapter__text {
+    max-width: 34ch;
+    font-size: 1rem;
+    margin-top: 14px;
+  }
 }
