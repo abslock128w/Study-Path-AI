@@ -1,9 +1,9 @@
 """Academic advisories shown next to the ML prediction.
 
 These rules used to OVERRIDE the model (cap a prediction to Low, raise it to
-Good...). Measured on the 1,000-row held-out set, the overrides changed 81
-predictions and were right on only 11% of them, where the model alone was
-right on 73% (accuracy 78.4% -> 73.4%). So the rules no longer change the
+Good...). Measured on the 1,000-row held-out set, the overrides changed 94
+predictions and were right on only 10% of them, where the model alone was
+right on 87% (accuracy 91.8% -> 84.5%). So the rules no longer change the
 prediction: they become advice a teacher can act on, and the prediction,
 confidence and probabilities are always the model's own.
 

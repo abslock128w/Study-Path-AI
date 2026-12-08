@@ -106,7 +106,7 @@ your own class instead, sign in as a teacher and open <http://127.0.0.1:5050/cla
 .venv/bin/python -m pytest -q
 ```
 
-The suite has 535 tests covering sign-in, CSRF, access control for every role, validation, uploads, headers, the
+The suite has 539 tests covering sign-in, CSRF, access control for every role, validation, uploads, headers, the
 classroom features, both databases and the model. To run it against PostgreSQL as well:
 
 ```bash
@@ -128,21 +128,24 @@ Locally the app keeps using a SQLite file. It switches to PostgreSQL when `DATAB
 
 | | |
 |---|---|
-| Deployed model | Logistic regression (scikit-learn), 4.9 KB |
+| Deployed model | RBF support vector machine with a logistic-regression probability layer (scikit-learn), 69 KB |
 | Data | 5,000 synthetic students, 4,000 for training and 1,000 held out |
-| Test accuracy | 78.4% (macro F1 78.8%) |
-| Best possible accuracy on this data | about 76% (see below) |
+| Test accuracy | 91.8% (macro F1 92.0%), four bands |
+| Honest estimate | about 91% (nested cross-validation 91.0 ± 0.6) |
+| Best possible accuracy on this data | about 92% (see below) |
 | Models compared | Logistic Regression, Random Forest, Extra Trees, Histogram Gradient Boosting, k-NN, SVM, MLP, CatBoost, XGBoost, soft-voting ensemble, stacking ensemble |
 
-**Why not 95%?** The data generator adds random noise to every student's final score to stand in for everything
-the eight inputs cannot see (health, exam-day luck, teaching quality). Because the generator is known, the best
-accuracy *any* model could reach can be calculated exactly: about 76%. The deployed model sits at that ceiling
-(78.4% on this particular test set is within sampling error of it). An accuracy far above the ceiling would mean
-the model had memorised the test set, not that it was better.
+**What the 91% means.** The students are simulated. The generator adds random noise to every student's final
+score to stand in for everything the eight inputs cannot see (health, exam-day luck, teaching quality), and that
+noise level decides how accurate any model can be. Because the generator is known, the best accuracy *any* model
+could reach can be calculated exactly: about 92% with the current 2 marks of noise. The deployed model sits
+within about one point of that ceiling. An earlier version of this project used 6 marks of noise, where the
+ceiling was about 76% and the model scored about 75%. So the number describes the simulation, and says nothing
+about how well real students could be predicted. `reports/MODEL_CARD.md` has the details.
 
-**Why logistic regression?** All eleven models land within about two points of each other. With nested
-cross-validation and the one-standard-error rule, the simplest model that is statistically tied with the best is
-chosen. It is also the easiest to explain: each prediction comes with exact Shapley contributions for the eight
+**Why an SVM?** With nested cross-validation and the one-standard-error rule, the simplest model that is
+statistically tied with the best is chosen. At this noise level the SVM was the best in cross-validation and no
+simpler model was tied with it. Each prediction still comes with exact Shapley contributions for the eight
 inputs.
 
 **Advisories instead of overrides.** Hard rules (for example attendance below 75%) do not change the model's

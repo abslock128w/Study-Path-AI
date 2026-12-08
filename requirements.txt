@@ -12,8 +12,8 @@ flask-limiter==4.1.1
 sqlalchemy==2.1.10
 psycopg[binary]==3.3.9
 
-# Data + model serving. The deployed model is a small scikit-learn logistic
-# regression (scikit-learn brings scipy with it).
+# Data + model serving. The deployed model is a small scikit-learn support
+# vector machine (scikit-learn brings scipy with it).
 pandas==3.1.2
 numpy==2.5.5
 openpyxl==3.1.5

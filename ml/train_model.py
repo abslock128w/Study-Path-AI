@@ -113,7 +113,7 @@ from model_features import (  # noqa: E402
 import generate_synthetic_dataset as synthetic  # noqa: E402
 
 
-MODEL_VERSION = "3.0"
+MODEL_VERSION = "3.1"
 RANDOM_STATE = 42
 TEST_SIZE = 0.20
 TARGET_COLUMN = "performance"
@@ -143,7 +143,7 @@ ENSEMBLE_SIZE = 3  # ensembles combine the 3 families with the best inner-CV log
 NOTES = {
     "Logistic Regression": "Multinomial logistic regression on scaled inputs + one-hot categories; L2 strength C tuned.",
     "k-Nearest Neighbours": "Distance-based; stores the training set. k and weighting tuned.",
-    "SVM (RBF)": "RBF-kernel SVM; probabilities from Platt scaling (CalibratedClassifierCV, sigmoid).",
+    "SVM (RBF)": "RBF-kernel SVM; probabilities from a multinomial logistic regression on its six pairwise margins, fitted on out-of-fold margins.",
     "Random Forest": "200 bagged trees; max_features and min_samples_leaf tuned.",
     "Extra Trees": "200 randomised trees; max_features and min_samples_leaf tuned.",
     "Histogram Gradient Boosting": "sklearn gradient boosting with early stopping; learning rate and leaves tuned.",
@@ -257,9 +257,16 @@ def model_families():
         KNeighborsClassifier(),
         {"model__n_neighbors": [15, 40, 80], "model__weights": ["uniform", "distance"]},
     )
+    # Probabilities for the SVM: a multinomial logistic regression on the six pairwise (one-vs-one)
+    # margins, fitted on out-of-fold margins. Platt scaling on SVC's one-vs-rest output does not work
+    # here: that output is built from pairwise votes, so it takes only a few values and every
+    # prediction came out about 88% confident (CV log loss 0.37; this way 0.28).
     families["SVM (RBF)"] = (
-        CalibratedClassifierCV(SVC(kernel="rbf", random_state=RANDOM_STATE), method="sigmoid", cv=5, ensemble=False),
-        {"model__estimator__C": [0.3, 3.0], "model__estimator__gamma": ["scale", 0.02]},
+        StackingClassifier(
+            [("svc", SVC(kernel="rbf", decision_function_shape="ovo", random_state=RANDOM_STATE))],
+            final_estimator=LogisticRegression(max_iter=2000), stack_method="decision_function", cv=5,
+        ),
+        {"model__svc__C": [0.3, 3.0], "model__svc__gamma": ["scale", 0.02]},
     )
     families["Neural Network (MLP)"] = (
         MLPClassifier(max_iter=1000, early_stopping=True, validation_fraction=0.1,
@@ -292,7 +299,7 @@ def tune(name, X, y, cv_seed):
         n_jobs=N_JOBS, refit=True, error_score="raise",
     )
     search.fit(X, y)
-    params = {k.replace("model__", "").replace("estimator__", ""): v for k, v in search.best_params_.items()}
+    params = {k.replace("model__", "").replace("estimator__", "").replace("svc__", ""): v for k, v in search.best_params_.items()}
     return search.best_estimator_, params, float(-search.best_score_)
 
 

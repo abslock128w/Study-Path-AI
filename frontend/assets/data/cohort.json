@@ -17,14 +17,14 @@
     "Excellent"
   ],
   "class_counts": {
-    "Low": 3914,
-    "Average": 3273,
-    "Good": 2355,
-    "Excellent": 458
+    "Low": 3894,
+    "Average": 3524,
+    "Good": 2145,
+    "Excellent": 437
   },
-  "model_name": "Logistic Regression",
-  "model_version": "3.0",
-  "model_trained_at": "2026-12-07T17:11:05+00:00",
+  "model_name": "SVM (RBF)",
+  "model_version": "3.1",
+  "model_trained_at": "2026-12-08T06:18:12+00:00",
   "skipped_rows": 0,
   "source_file": "project_batch_students_10000.csv",
   "note": "Predictions of the deployed model (no backend guardrails applied). The source file is a synthetic demo grid with independent, uniformly drawn inputs."

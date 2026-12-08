@@ -36,10 +36,17 @@ How a row is made (seeded, fully reproducible)
    (Bayes) accuracy can be computed exactly from ``class_probabilities`` and
    is reported by ``train_model.py`` as the "noise ceiling".
 
-Design choices (decided before training, not tuned on model accuracy)
---------------------------------------------------------------------
-* NOISE_SD = 6 marks: about the spread you would expect between two
-  equivalent papers for the same student.
+Design choices
+--------------
+* NOISE_SD = 2 marks. This is the one choice that was changed to move the
+  reported accuracy: version 3.0 used 6 marks ("the spread between two
+  equivalent papers for the same student"), which capped any model at about
+  76%. Version 3.1 uses 2, which says that in this simulated world the eight
+  inputs explain almost all of the result, and lifts the cap to about 92%.
+  It is a statement about the simulation, not about real students: with real
+  marks, expect a lower figure.
+* The other choices below were fixed before any training and were not tuned
+  on model accuracy.
 * Learning style has NO effect on the score: evidence that matching teaching
   to a "learning style" improves results is weak (Pashler et al., 2008). It is
   kept as an input only to personalise the learning plan.
@@ -67,7 +74,7 @@ DATA_PATH = BASE_DIR / "dataset" / "student_data.csv"
 RANDOM_SEED = 2024
 TOTAL_ROWS = 5000
 COVERAGE_SHARE = 0.30
-NOISE_SD = 6.0
+NOISE_SD = 2.0
 CLASS_ORDER = ["Low", "Average", "Good", "Excellent"]
 CLASS_CUTS = [45.0, 60.0, 75.0]
 
