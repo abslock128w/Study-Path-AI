@@ -106,7 +106,7 @@ your own class instead, sign in as a teacher and open <http://127.0.0.1:5050/cla
 .venv/bin/python -m pytest -q
 ```
 
-The suite has 528 tests covering sign-in, CSRF, access control for every role, validation, uploads, headers, the
+The suite has 535 tests covering sign-in, CSRF, access control for every role, validation, uploads, headers, the
 classroom features, both databases and the model. To run it against PostgreSQL as well:
 
 ```bash

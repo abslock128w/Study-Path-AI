@@ -14,6 +14,7 @@ import {
   viewFromBasis, mul4, projectClip, parseColor,
 } from './cohort-math.js';
 import { createWebGLRenderer } from './cohort-webgl.js';
+import { createWake, stepWake, WAKE_SAMPLES } from './cohort-wake.js';
 import { createCanvas2DRenderer } from './cohort-canvas2d.js';
 import { due, drawInterval, refreshInterval, drawEvery } from './frame-clock.js';
 
@@ -36,8 +37,7 @@ const TRANS_CAM = [[-0.3, 0.15, -0.02], [0.18, 0.3, 0.06], [0.15, -0.25, 0.08], 
 const JUMP_CAM = [0.25, 0.0, 0.08];
 const TRANS_ARC = [[0.35, 0.15, 0.18, 0.5], [0.5, 0.2, 0.08, 0.6], [0.2, 0.6, 0.05, 0.45], [0.55, -0.1, 0.06, 0.75]];
 const JUMP_ARC = [0.4, 0.3, 0.15, 0.65];
-// Cursor wake: sample 0 is the live cursor, the rest are dropped along its path and fade out.
-const TRAIL = 8, TRAIL_RADIUS = 0.15, TRAIL_FADE = 0.7, TRAIL_STEP = 0.07;
+const TRAIL = WAKE_SAMPLES;             // cursor wake samples handed to the shader (see cohort-wake.js)
 const DEFAULT_COLORS = { low: '#ff5a4f', average: '#ffb238', good: '#35e0d0', excellent: '#c8ff4d', neutral: '#cfd6e4', focus: '#ffffff' };
 
 function makeCam() {
@@ -116,8 +116,8 @@ export function createCohortField(canvas, options = {}) {
     intensity: Number.isFinite(+init.intensity) ? clamp(+init.intensity, 0, 1) : 1, intensityT: 0,
     hi: new Float32Array([1, 1, 1, 1]), hiT: new Float32Array([1, 1, 1, 1]),
     offX: { x: 0, v: 0 }, offY: { x: 0, v: 0 }, offTX: 0, offTY: 0,
-    ptrActive: false, ptrX: 0, ptrY: 0, ptrTX: 0, ptrTY: 0, ptrS: 0,
-    pfX: 0, pfY: 0, pvX: 0, pvY: 0, pfOn: false, wakeX: 0, wakeY: 0, wakeNext: 1,
+    ptrActive: false, ptrX: { x: 0, v: 0 }, ptrY: { x: 0, v: 0 }, ptrTX: 0, ptrTY: 0, ptrS: 0,
+    wake: createWake(),
     focusOn: false, focusAlpha: 0, focusAlphaT: 0, fEnc: new Float32Array(20), fCls: 0, fTrans: 1, fFrom: new Float32Array(3),
     time: 0, streamT: 0, drs: 1,
   };
@@ -299,8 +299,9 @@ export function createCohortField(canvas, options = {}) {
     if (dt > 0) { springStep(st.offX, st.offTX, 6, dt); springStep(st.offY, st.offTY, 6, dt); }
     const pAct = st.ptrActive && !reduced && !coarse;
     st.ptrS = damp(st.ptrS, pAct ? 1 : 0, 3.5, dt);
-    if (pAct) { st.ptrX = damp(st.ptrX, st.ptrTX, 6, dt); st.ptrY = damp(st.ptrY, st.ptrTY, 6, dt); }
-    updateWake(pAct, dt);
+    // The camera leans towards the cursor on a spring, so its speed never changes abruptly.
+    if (pAct && dt > 0) { springStep(st.ptrX, st.ptrTX, 9, dt); springStep(st.ptrY, st.ptrTY, 9, dt); }
+    stepWake(st.wake, F.trail, F.trailV, pAct, st.ptrTX, st.ptrTY, F.aspect, st.ptrS, dt);
     st.focusAlpha = damp(st.focusAlpha, st.focusAlphaT, 5, dt);
     if (st.focusAlphaT === 0 && st.focusAlpha < 0.003) { st.focusOn = false; st.focusAlpha = 0; }
     if (st.fTrans < 1) st.fTrans = Math.min(1, st.fTrans + dt / 1.2);
@@ -341,7 +342,7 @@ export function createCohortField(canvas, options = {}) {
       }
     }
     const sway = VCur[6] * st.ptrS;
-    PCur[3] += st.ptrX * 0.1 * sway; PCur[4] += st.ptrY * 0.05 * sway;
+    PCur[3] += st.ptrX.x * 0.1 * sway; PCur[4] += st.ptrY.x * 0.05 * sway;
     F.prevVP.set(F.cam.vp);
     camFromPose(F.cam, PCur, VCur);
     if (pairChanged) F.prevVP.set(F.cam.vp);
@@ -554,47 +555,10 @@ export function createCohortField(canvas, options = {}) {
     requestDraw();
   }
 
-  // The cursor pushes particles aside. The live cursor is wake sample 0; while it
-  // moves it drops further samples behind it, each remembering how fast the
-  // cursor was going, and they fade so the particles settle back.
-  function updateWake(active, dt) {
-    const T = F.trail, V = F.trailV, asp = F.aspect || 1;
-    const fade = dt > 0 ? Math.exp(-dt / TRAIL_FADE) : 1;
-    for (let i = 1; i < TRAIL; i++) T[i * 4 + 2] *= fade;
-    if (!active) {
-      st.pfOn = false;
-      T[2] = st.ptrS * 0.4; T[3] = TRAIL_RADIUS; V[0] = V[1] = 0;
-      return;
-    }
-    if (!st.pfOn) { st.pfX = st.wakeX = st.ptrTX; st.pfY = st.wakeY = st.ptrTY; st.pvX = st.pvY = 0; st.pfOn = true; }
-    // The gap sits exactly under the cursor (no smoothing on position, so it never trails behind).
-    // Only the speed is smoothed, because pointer events arrive in uneven bursts.
-    const px = st.pfX, py = st.pfY;
-    st.pfX = st.ptrTX; st.pfY = st.ptrTY;
-    if (dt > 0) {
-      st.pvX = damp(st.pvX, (st.pfX - px) * asp / dt, 14, dt);
-      st.pvY = damp(st.pvY, (st.pfY - py) / dt, 14, dt);
-    }
-    const vx = st.pvX, vy = st.pvY;
-    const speed = Math.hypot(vx, vy);                       // screen heights per second
-    const k = speed > 1e-5 ? Math.min(speed, 4) * 0.016 / speed : 0;
-    T[0] = st.pfX; T[1] = st.pfY; T[3] = TRAIL_RADIUS;
-    T[2] = st.ptrS * (0.4 + Math.min(0.35, speed * 0.2));
-    V[0] = vx * k; V[1] = vy * k;
-    const mx = (st.pfX - st.wakeX) * asp, my = st.pfY - st.wakeY;
-    if (mx * mx + my * my > TRAIL_STEP * TRAIL_STEP) {
-      const i = st.wakeNext; st.wakeNext = i + 1 >= TRAIL ? 1 : i + 1;
-      T[i * 4] = st.pfX; T[i * 4 + 1] = st.pfY; T[i * 4 + 3] = TRAIL_RADIUS;
-      T[i * 4 + 2] = st.ptrS * Math.min(0.8, 0.3 + speed * 0.25);
-      V[i * 2] = vx * k * 1.6; V[i * 2 + 1] = vy * k * 1.6;
-      st.wakeX = st.pfX; st.wakeY = st.pfY;
-    }
-  }
-
   function setPointer(x, y) {
     if (x == null || y == null || !Number.isFinite(+x) || !Number.isFinite(+y)) { st.ptrActive = false; return; }
     st.ptrTX = clamp(+x, -1.5, 1.5); st.ptrTY = clamp(+y, -1.5, 1.5);
-    if (st.ptrS < 0.02) { st.ptrX = st.ptrTX; st.ptrY = st.ptrTY; }
+    if (st.ptrS < 0.02) { st.ptrX.x = st.ptrTX; st.ptrY.x = st.ptrTY; st.ptrX.v = st.ptrY.v = 0; }
     st.ptrActive = true;
   }
 

@@ -234,8 +234,10 @@ void main() {
   if (c0.w < uNear) { killVertex(); return; }
   vec2 ndc = c0.xy / c0.w + uShift;
   // Cursor wake: every sample shoves nearby particles outwards and drags them
-  // along the direction the cursor was travelling. Samples fade over about
-  // half a second, so particles flow back in behind the cursor.
+  // along the direction it is travelling. The samples are eased on the CPU
+  // (cohort-wake.js); here every term is smooth in the particle's position
+  // too, so a particle the cursor passes straight over slides across the gap
+  // instead of snapping from one side to the other.
   vec2 lens = vec2(0.0);
   float stir = 0.0;
   for (int i = 0; i < 8; i++) {
@@ -245,16 +247,15 @@ void main() {
     float d2 = dot(dv, dv);
     float f = t.z * exp(-d2 / (t.w * t.w));
     if (f < 0.002) continue;
-    vec2 away = dv * inversesqrt(d2 + 1e-4);
+    vec2 away = dv * inversesqrt(d2 + 0.1 * t.w * t.w);
     // each particle answers a little differently, so the gap has a ragged, living edge
     float turn = (h3 - 0.5) * 1.1;
     away = vec2(away.x * cos(turn) - away.y * sin(turn), away.x * sin(turn) + away.y * cos(turn));
-    lens += (away * t.w * 0.45 + uTrailV[i]) * f * (0.55 + 0.9 * h2);
+    lens += (away * t.w * 0.56 + uTrailV[i]) * f * (0.55 + 0.9 * h2);
     stir += f;
   }
   if (stir > 0.0) {
-    float len = length(lens);
-    lens *= min(1.0, 0.1 / max(len, 1e-4));          // overlapping samples must not fling particles away
+    lens *= 0.1 * inversesqrt(dot(lens, lens) + 0.01);  // overlapping samples must not fling particles away (soft limit)
     lens *= clamp(uDof.x / c0.w, 0.55, 1.5);         // nearer particles move further: parallax
     lens *= vec2(1.0 / uAspect, 1.0);
     br *= 1.0 + 0.15 * min(stir, 1.0);
