@@ -22,3 +22,6 @@ instance/
 # hosting
 public/
 .vercel/
+
+# Screenshot collections made for the project report (large, local only)
+report-screenshots*

@@ -26,3 +26,6 @@ notebooks/
 reports/
 studypath-ai/
 frontend/dev/
+
+# Screenshot collections made for the project report (large, local only)
+report-screenshots*
