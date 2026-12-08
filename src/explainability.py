@@ -54,6 +54,7 @@ import threading
 import numpy as np
 import pandas as pd
 
+import fast_proba
 from model_features import (
     RAW_INPUT_COLUMNS,
     features_from_normalized_frame,
@@ -177,8 +178,14 @@ def _explainer(bundle):
     for column in RAW_INPUT_COLUMNS:
         values = background[column].to_numpy()
         columns[column] = values.astype(object) if column not in NUMERIC_INPUTS else values.astype(float)
+    # The deployed SVM gets an exact, faster probability function; any other
+    # model (or a failed self-check) keeps scikit-learn's own predict_proba.
+    check = pd.DataFrame(columns, columns=RAW_INPUT_COLUMNS)
+    check["backlogs"] = check["backlogs"].astype(int)
+    fast = fast_proba.build(model, features_from_normalized_frame(check))
     state = {
         "model": model,
+        "predict_proba": fast or model.predict_proba,
         "background": columns,
         "n_background": len(background),
         "class_index": [encoder_classes.index(label) for label in CLASS_ORDER],
@@ -217,7 +224,7 @@ def _shapley(student, bundle):
     frame = pd.DataFrame(data, columns=RAW_INPUT_COLUMNS)
     frame["backlogs"] = frame["backlogs"].astype(int)
 
-    proba = state["model"].predict_proba(features_from_normalized_frame(frame))
+    proba = state["predict_proba"](features_from_normalized_frame(frame))
     proba = proba[:, state["class_index"]].reshape(n_subsets, n_bg, len(CLASS_ORDER))
     values = proba.mean(axis=1)                      # v(S) for every subset, every class
     phi = _SHAPLEY_MATRIX @ values                   # (8 inputs, 4 classes)
