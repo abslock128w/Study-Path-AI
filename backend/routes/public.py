@@ -8,6 +8,7 @@ CORS preflight, which we refuse) and are rate limited per client address.
 """
 
 import logging
+import time
 
 from flask import Blueprint, current_app, jsonify
 
@@ -67,10 +68,12 @@ def model_info():
 def predict():
     student = validate_student(read_json_object())
     service = require_model()
+    started = time.perf_counter()
     try:
         result = service.predict_one(student)
     except ModelUnavailableError:
         raise ApiError(503, "model_unavailable", "The prediction model is not available right now.") from None
+    model_ms = (time.perf_counter() - started) * 1000
 
     # Saving to the teacher's history is a side effect: if it fails, the
     # student still gets the prediction we already computed ("saved": false).
@@ -91,7 +94,7 @@ def predict():
         logger.exception("Could not save the prediction to history")
         prediction_id = None
 
-    return jsonify({
+    response = jsonify({
         "prediction_id": prediction_id,
         "saved": prediction_id is not None,
         "prediction": result["prediction"],
@@ -108,6 +111,9 @@ def predict():
         "model_name": service.model_name,
         "model_version": service.version,
     })
+    # How long the model and its explanation took, visible in the browser's network panel.
+    response.headers["Server-Timing"] = f"model;dur={model_ms:.1f}"
+    return response
 
 
 def improvement_scenarios(student):

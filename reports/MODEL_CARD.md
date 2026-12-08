@@ -196,10 +196,11 @@ Learning style has **no** effect in the generator, so its 0.2 points shows the s
 * **Verified** against `shap.explainers.Exact` with the same background: identical to 14 decimals.
 * **Model-agnostic:** works for any model in the pipeline (SHAP's TreeExplainer would not work on an SVM and
   would explain one-hot columns instead of the inputs a teacher types).
-* **Deterministic and fast enough:** about 70 ms per student, cached per student. scikit-learn's SVM scores the
-  16,384 rows one at a time (about 450 ms); `src/fast_proba.py` does the same arithmetic as two matrix products.
-  It is checked against scikit-learn when the model loads and is used only if the two agree to 1e-9; otherwise
-  scikit-learn's own function is used.
+* **Deterministic and fast enough:** about 45 ms per student on one laptop core, cached per student.
+  scikit-learn's SVM scores the 16,384 rows one at a time (about 450 ms); `src/fast_proba.py` does the same
+  arithmetic as two matrix products and computes repeated rows once. It is checked against scikit-learn when the
+  model loads and is used only if the two agree to 1e-9; otherwise scikit-learn's own function is used. The
+  hosted site runs on a slower shared CPU; `/api/predict` reports the time in a `Server-Timing` header.
 * **Limitation:** inputs are swapped independently, so some hybrid students are unusual; the coverage rows in
   the training data mean the model has seen such combinations. Shapley values explain the model, not real-world
   causes.

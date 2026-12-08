@@ -27,6 +27,10 @@ HOSTED_DEFAULTS = {
     "STUDYPATH_RATE_LIMIT_LOGIN": "60 per minute",
     "STUDYPATH_RATE_LIMIT_JOIN": "60 per minute",
     "STUDYPATH_LOGIN_IP_MAX_FAILURES": "100",
+    # A function gets one virtual CPU. The maths library would otherwise start
+    # one thread per core of the host machine and they would wait on each other.
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
 }
 
 

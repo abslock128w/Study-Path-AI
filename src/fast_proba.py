@@ -16,13 +16,18 @@ Exactly what the fitted scikit-learn objects compute, in the same order:
     features -> preprocessor -> RBF kernel against the support vectors
              -> one-vs-one margins -> final logistic regression
 
-Nothing is approximated. Before the fast function is handed out it is checked
+Nothing is approximated. Rows that repeat (about a third of an explanation
+batch does) are computed once and copied. Before the fast function is handed out it is checked
 against ``model.predict_proba`` on the rows it is given; if the two differ by
 more than 1e-9, or the model is not the expected shape, ``build`` returns None
 and the caller keeps using scikit-learn.
 """
 
+import logging
+
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 CHUNK_ROWS = 4096      # keeps the kernel matrix near 40 MB instead of 170 MB
 TOLERANCE = 1e-9
@@ -85,8 +90,18 @@ def build(pipeline, check_frame):
         intercept = np.asarray(svc.intercept_, dtype=float)
         vector_norms = np.einsum("ij,ij->i", vectors, vectors)
 
+        projection = np.random.default_rng(0).standard_normal(vectors.shape[1])
+
         def predict_proba(frame):
             X = np.asarray(preprocessor.transform(frame), dtype=float)
+            # Group identical rows through a one-number summary of each row, then
+            # confirm the groups really are identical before relying on them.
+            _, first, inverse = np.unique(X @ projection, return_index=True, return_inverse=True)
+            if len(first) < 0.9 * len(X) and np.array_equal(X[first][inverse], X):
+                return _proba(X[first])[inverse]
+            return _proba(X)
+
+        def _proba(X):
             margins = np.empty((X.shape[0], weights.shape[1]))
             for start in range(0, X.shape[0], CHUNK_ROWS):
                 rows = X[start:start + CHUNK_ROWS]
@@ -102,5 +117,9 @@ def build(pipeline, check_frame):
 
         difference = np.abs(predict_proba(check_frame) - pipeline.predict_proba(check_frame)).max()
     except Exception:
+        logger.warning("Fast SVM probabilities could not be built; using scikit-learn's.", exc_info=True)
         return None
-    return predict_proba if difference <= TOLERANCE else None
+    if not difference <= TOLERANCE:
+        logger.warning("Fast SVM probabilities differ from scikit-learn's by %.3g; using scikit-learn's.", difference)
+        return None
+    return predict_proba

@@ -63,6 +63,16 @@ def test_fast_function_equals_scikit_learn(svm_bundle):
     assert np.allclose(actual.sum(axis=1), 1.0)
 
 
+def test_repeated_rows_get_the_same_answer_in_the_same_order(svm_bundle):
+    """Repeated rows are computed once; every copy must land back in its own place."""
+    model = svm_bundle["model"]
+    frame = build_feature_frame(_synthetic_students(50, seed=4))
+    repeated = pd.concat([frame] * 4, ignore_index=True).sample(frac=1, random_state=0).reset_index(drop=True)
+    fast = fast_proba.build(model, frame)
+    assert fast is not None
+    assert np.abs(fast(repeated) - model.predict_proba(repeated)).max() < 1e-9
+
+
 def test_other_model_shapes_keep_scikit_learn():
     students = _synthetic_students(300, seed=3)
     labels = LabelEncoder().fit(CLASSES).transform([_label(student) for student in students])
